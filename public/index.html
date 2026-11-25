@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>FactoryFlow - Manufacturing ERP</title>
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+
+  <!-- Toast Notification Container -->
+  <div id="toast-container" class="toast-container"></div>
+
+  <!-- 1. Authentication View -->
+  <div id="view-auth" class="auth-wrapper">
+    <div class="auth-card">
+      <div class="auth-header">
+        <div class="auth-logo">
+          <span>⚙️</span>
+          <span>FactoryFlow</span>
+        </div>
+        <div class="auth-badge">NIT Tiruchirappalli Internship ERP</div>
+        <p style="font-size: 13px; color: var(--text-muted); margin-top: 8px;">
+          Production, Inventory &amp; Order-to-Cash System
+        </p>
+      </div>
+
+      <!-- Quick 1-Click Role Switcher for Evaluation -->
+      <div class="demo-roles">
+        <div class="demo-roles-title">⚡ 1-Click Role Switcher (Evaluation Demo)</div>
+        <div class="demo-role-btns">
+          <button type="button" class="demo-btn" onclick="quickFillLogin('admin@factoryflow.local', 'password123')">
+            <strong>Administrator</strong><br><span style="font-size: 10px; color: var(--text-muted)">Full ERP Access</span>
+          </button>
+          <button type="button" class="demo-btn" onclick="quickFillLogin('production@factoryflow.local', 'password123')">
+            <strong>Production Head</strong><br><span style="font-size: 10px; color: var(--text-muted)">Work Orders &amp; BOM</span>
+          </button>
+          <button type="button" class="demo-btn" onclick="quickFillLogin('inventory@factoryflow.local', 'password123')">
+            <strong>Inventory Lead</strong><br><span style="font-size: 10px; color: var(--text-muted)">Stock &amp; Ledger</span>
+          </button>
+          <button type="button" class="demo-btn" onclick="quickFillLogin('sales@factoryflow.local', 'password123')">
+            <strong>Sales Officer</strong><br><span style="font-size: 10px; color: var(--text-muted)">Orders &amp; Invoices</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Login Form -->
+      <form id="form-login" onsubmit="handleLogin(event)">
+        <div class="form-group">
+          <label for="login-email">Work Email</label>
+          <input type="email" id="login-email" class="form-control" required placeholder="admin@factoryflow.local" value="admin@factoryflow.local">
+        </div>
+        <div class="form-group">
+          <label for="login-password">Password</label>
+          <input type="password" id="login-password" class="form-control" required placeholder="••••••••" value="password123">
+        </div>
+        <button type="submit" id="btn-login-submit" class="btn btn-primary" style="width: 100%; margin-top: 8px;">
+          Sign In to FactoryFlow
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- 2. Main ERP Dashboard Shell -->
+  <div id="view-app" class="app-container hidden">
+    <!-- Sidebar Navigation -->
+    <aside class="sidebar">
+      <div class="sidebar-header">
+        <span style="font-size: 24px;">🏭</span>
+        <div>
+          <div class="sidebar-brand">FactoryFlow</div>
+          <div class="sidebar-subbrand">Manufacturing ERP</div>
+        </div>
+      </div>
+
+      <nav class="sidebar-nav">
+        <div class="nav-section-title">Core Operations</div>
+        <a class="nav-link active" onclick="navigateTo('dashboard')">
+          <span>📊</span> <span>Executive Dashboard</span>
+        </a>
+
+        <div class="nav-section-title">Master Data</div>
+        <a class="nav-link" onclick="navigateTo('items')">
+          <span>📦</span> <span>Items &amp; Materials</span>
+        </a>
+        <a class="nav-link" onclick="navigateTo('boms')">
+          <span>📋</span> <span>Bills of Materials (BOM)</span>
+        </a>
+        <a class="nav-link" onclick="navigateTo('work-centers')">
+          <span>⚙️</span> <span>Work Centers</span>
+        </a>
+        <a class="nav-link" onclick="navigateTo('customers')">
+          <span>🏢</span> <span>Customers Master</span>
+        </a>
+
+        <div class="nav-section-title">Operations &amp; Execution</div>
+        <a class="nav-link" onclick="navigateTo('inventory')">
+          <span>🏬</span> <span>Inventory &amp; Ledger</span>
+        </a>
+        <a class="nav-link" onclick="navigateTo('production')">
+          <span>🛠️</span> <span>Production &amp; Work Orders</span>
+        </a>
+        <a class="nav-link" onclick="navigateTo('sales')">
+          <span>🛒</span> <span>Sales &amp; Dispatch</span>
+        </a>
+        <a class="nav-link" onclick="navigateTo('invoices')">
+          <span>🧾</span> <span>Invoices (Order-to-Cash)</span>
+        </a>
+
+        <div class="nav-section-title">Analytics &amp; Compliance</div>
+        <a class="nav-link" onclick="navigateTo('reports')">
+          <span>📈</span> <span>Yield, Cost &amp; Profit Margins</span>
+        </a>
+        <a class="nav-link" onclick="navigateTo('audit')">
+          <span>🛡️</span> <span>System Audit Trail</span>
+        </a>
+      </nav>
+
+      <!-- Sidebar User Profile Footer -->
+      <div class="sidebar-footer">
+        <div class="user-card">
+          <div class="user-info">
+            <div id="current-user-name" class="user-name">User Name</div>
+            <div id="current-user-role" class="user-role-badge role-admin">Role</div>
+          </div>
+          <button class="btn btn-secondary btn-sm" onclick="handleLogout()" title="Logout" style="padding: 4px 8px;">
+            🚪
+          </button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <div class="main-wrapper">
+      <!-- Top Navigation Header -->
+      <header class="top-bar">
+        <div class="page-title-box">
+          <h1 id="page-heading">Executive Dashboard</h1>
+          <p id="page-subheading">Manufacturing Performance &amp; Material Health</p>
+        </div>
+        <div class="top-bar-actions">
+          <span style="font-size: 12px; color: var(--text-muted); background: var(--bg-main); padding: 6px 12px; border-radius: 6px; border: 1px solid var(--border);">
+            📍 Benchmark: NIT Tiruchirappalli
+          </span>
+          <button class="btn btn-secondary btn-sm" onclick="refreshCurrentView()">
+            🔄 Refresh
+          </button>
+        </div>
+      </header>
+
+      <!-- Dynamic Content Injection Container -->
+      <main id="content-container" class="content-area">
+        <!-- Rendered by app.js -->
+      </main>
+    </div>
+  </div>
+
+  <!-- Reusable Modal Container -->
+  <div id="modal-container" class="modal-backdrop hidden"></div>
+
+  <script src="/js/api.js"></script>
+  <script src="/js/app.js"></script>
+</body>
+</html>

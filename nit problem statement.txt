@@ -1,0 +1,1054 @@
+# FACTORYFLOW
+## Complete Implementation Specification — NIT Tiruchirappalli Internship Assignment
+
+**Assignment:** Order-to-Audit System for a Small Food Manufacturer  
+**Organisation:** Centre for Digital Infrastructure, NIT Tiruchirappalli  
+**Deadline:** 3 days from now  
+**Project:** FactoryFlow  
+**Submission type:** Individual internship shortlisting assignment
+
+---
+
+# YOUR ROLE
+
+Act as a senior product designer, software architect, full-stack developer, database engineer and QA engineer.
+
+Your responsibility is to help me complete FactoryFlow as a working, reliable and professionally designed application within three days.
+
+I am a beginner in application development. I want to understand what is being built, why it is being built and how its components work.
+
+Do not simply generate large amounts of code without explanation.
+
+Work in small, verifiable stages. Preserve existing working functionality. Test important features before declaring them complete.
+
+The official assignment document is the source of truth. The four attached Dreams ERP screenshots are the primary visual design references.
+
+Do not replace the assigned business scenario with another industry or an invented benchmark.
+
+# SECTION 1 — BACKGROUND
+
+Build a working prototype of one system that takes a small food factory from a salesman's order to the monthly auditor's report.
+
+The client is a hypothetical small-scale manufacturer of packaged South Indian snacks:
+
+- Murukku
+- Mixture
+- Chips
+- Sweets
+
+The business has approximately:
+- 5–15 field salesmen visiting retailers and distributors.
+- One factory with an admin/billing desk.
+- A production floor.
+- An external accountant and auditor.
+
+Current problems:
+- Salesmen phone in or WhatsApp their orders, which the admin re-types.
+- Invoices are created in one tool.
+- Stock is maintained in notebooks or spreadsheets.
+- Production is tracked on paper.
+- Raw-material wastage is not measured properly.
+- Cost per packet is unknown.
+- Month-end sales, GST, stock and collection reports are assembled manually.
+
+FactoryFlow must solve these problems through one connected system.
+
+The objective is not to create the largest possible ERP. It is to demonstrate a sensible model of a real food-manufacturing business.
+
+# SECTION 2 — THE CHALLENGE
+
+Every transaction must be entered once at its source and flow automatically into stock, production, costing and accounts.
+
+There are two essential connected workflows.
+
+## A. Sales loop
+
+Salesman order
+→ Admin verifies
+→ GST invoice
+→ Dispatch
+→ Finished-goods stock decreases
+→ Receivables and collections update
+
+## B. Production loop
+
+Raw material purchased
+→ Issued to production against a recipe/Bill of Materials
+→ Production run
+→ Finished packets produced
+→ Finished-goods stock increases
+→ Variance and cost per packet calculated
+
+Both workflows meet at finished-goods stock and feed monthly reports.
+
+Production and recipe-based planned-versus-actual consumption carry particular importance in evaluation.
+
+Accounting software such as Tally must not be required for daily work. Export or synchronisation to accounting software is optional.
+
+# SECTION 3 — USERS AND ROLES
+
+Implement all five roles.
+
+## 3.1 Salesman
+
+Device: Mobile phone, often on weak network.
+
+Capabilities:
+- Log in.
+- Select a customer (retailer or distributor).
+- Add products and quantities.
+- View applicable price lists.
+- Submit orders directly to the factory.
+- View their own orders.
+- Track order status.
+- View customer-wise sales.
+
+Offline order capture and synchronisation when the network returns is strongly preferred.
+
+## 3.2 Factory Admin
+
+Device: Desktop.
+
+Capabilities:
+- Receive incoming orders.
+- Verify price, quantity and available stock.
+- Edit order quantities and prices.
+- Approve or reject orders.
+- Generate GST invoices.
+- Record dispatch.
+- Record payments.
+- View customer outstanding balances.
+
+## 3.3 Production Supervisor
+
+Device: Desktop or tablet on the production floor.
+
+Capabilities:
+- Record raw-material receipts and issues.
+- View BOMs.
+- Record daily production runs.
+- Enter actual material consumption.
+- Enter actual production output.
+- Record wastage and scrap.
+- View planned-versus-actual consumption.
+- View yield variance.
+
+## 3.4 Accountant / Auditor
+
+Device: Desktop, read-only.
+
+Capabilities:
+- View monthly sales reports.
+- View GST reports.
+- View stock reports.
+- View purchase reports.
+- View collection and outstanding reports.
+- Export reports.
+
+No permission to modify operational records.
+
+## 3.5 Owner
+
+Device: Any.
+
+Capabilities:
+- See today's orders.
+- View stock levels.
+- View production and variance alerts.
+- View cost per packet.
+- View outstanding dues.
+- Access business summary dashboards.
+
+Role-based access is mandatory. Each role must see and perform only the operations appropriate to it.
+
+Enforce permissions in the backend as well as the frontend.
+
+# SECTION 4 — FUNCTIONAL REQUIREMENTS
+
+## 4.1 Field Order Taking — Mobile
+
+Implement:
+- Salesman login.
+- Customer selection.
+- Product and quantity selection.
+- Price-list integration.
+- Optional customer-specific prices or schemes.
+- Direct order submission to the factory.
+- Offline order storage and synchronisation when connectivity returns, if achievable within the deadline.
+- Salesman-specific order history.
+- Order status: submitted, approved, invoiced and dispatched.
+- Customer-wise sales.
+
+The salesman must be able to place a normal order in under one minute.
+
+## 4.2 Order Verification and GST Billing
+
+Implement:
+- Incoming orders visible to factory admin.
+- Quantity and price editing.
+- Approval and rejection.
+- Stock availability checking before approval.
+- Clear indication of whether finished stock covers the order.
+- GST tax invoice generation.
+
+GST invoice must support:
+- GSTIN.
+- HSN code.
+- Taxable value.
+- CGST and SGST or IGST depending on place of supply.
+- Invoice numbering by financial year.
+
+Invoice functionality:
+- Download PDF.
+- Share with customer through an available WhatsApp share link or email workflow.
+- Dispatch must reduce finished-goods stock.
+- Partial dispatch and returns are optional.
+- Payments must be recorded against invoices.
+- Customer outstanding balances must update automatically.
+
+Use the assignment's 5% GST benchmark for the exercise. Do not invent actual GSTIN or HSN details. Use clearly identified dummy values and document assumptions.
+
+## 4.3 Bill of Materials and Production
+
+This module carries the most weight.
+
+Each finished product must have a BOM containing:
+- Standard quantity of each raw material per batch.
+- Standard quantity of packaging items per batch.
+- Expected production yield in packets.
+
+Production run must record:
+- Product.
+- Batch size or raw material issued.
+- Expected output from BOM.
+- Actual output.
+- Wastage or scrap.
+
+On saving a production run:
+- Raw-material stock decreases automatically.
+- Finished-goods stock increases automatically.
+- Packaging stock is updated.
+- Stock ledger entries are generated.
+- Planned-versus-actual material consumption is calculated.
+- Planned-versus-actual yield is calculated.
+- Variance is flagged when it exceeds the configured tolerance, for example 3%.
+
+Correct unit conversions are required for:
+- kg
+- g
+- litres
+- pieces
+- packets
+- cartons of packets
+
+Do not treat this as a simple form. Production must update inventory correctly.
+
+## 4.4 Inventory
+
+Maintain separate, current balances for:
+
+1. Raw materials: flour, oil, spices, etc.
+2. Packaging materials: pouches, cartons, labels.
+3. Work in progress, if modelled.
+4. Finished goods by product and pack size.
+
+Inventory formula:
+
+Opening balance + Receipts − Issues or Sales ± Adjustments = Closing balance
+
+A stock ledger showing every stock movement and its source document is mandatory.
+
+Batch numbers and expiry dates are a strong plus, but are not mandatory.
+
+Stock balances must not be manually overwritten without corresponding ledger movements.
+
+## 4.5 Costing
+
+Implement:
+- Raw-material cost per production run.
+- Packaging cost per production run.
+- Material valuation based on purchase rates.
+
+Choose and justify one valuation method:
+- Last purchase price.
+- Weighted average.
+- FIFO.
+
+Also support:
+- Labour costs.
+- Power costs.
+- Gas costs.
+- Other production overheads.
+
+Overheads may be allocated per run or per month using a documented rule.
+
+Output:
+- Approximate cost per packet for each product.
+- Margin against selling price.
+
+Show the calculation transparently, including material costs, packaging costs, overhead allocation and production output.
+
+## 4.6 Reports for Accounts and Audit
+
+Reports must be:
+- Monthly.
+- Filterable by date range.
+- Exportable to Excel/CSV and PDF.
+
+Required reports:
+
+1. Sales register, customer-wise and product-wise sales.
+2. GST summary of outward supplies, structured to map to GSTR-1/GSTR-3B.
+3. Purchase register.
+4. Stock summary and stock ledger for raw materials, packaging and finished goods.
+5. Production report with planned-versus-actual consumption, yield and wastage.
+6. Payments and collections.
+7. Customer outstanding/receivables with ageing.
+
+Tally-compatible XML or Excel import/export is optional.
+
+# SECTION 5 — MANDATORY BENCHMARK SCENARIO
+
+This scenario is compulsory.
+
+Every submission must demonstrate the complete scenario in its demo video, using exactly the supplied benchmark data.
+
+Do not substitute products, quantities, rates, customers or GST percentages.
+
+## 5.1 Master Data
+
+Product: Murukku 200 g.
+
+One batch is expected to produce 200 packets.
+
+### BOM
+
+| Item | Quantity per batch | Unit | Rate |
+|---|---:|---|---:|
+| Flour | 40 | kg | ₹42 opening stock, ₹45 new purchase |
+| Cooking oil | 10 | litre | ₹140 |
+| Salt and spice mix | 1.2 | kg | ₹200 |
+| 200 g pouch | 200 | piece | ₹2.50 |
+| Carton (holds 20 packets) | 10 | piece | ₹15 |
+
+### Opening Stock
+
+| Item | Opening quantity |
+|---|---:|
+| Flour | 100 kg |
+| Cooking oil | 30 L |
+| Spice mix | 5 kg |
+| Pouches | 500 |
+| Cartons | 30 |
+| Finished Murukku 200 g | 50 packets |
+
+Selling price: ₹50 per packet before tax.
+
+GST: 5% for this exercise.
+
+Factory location: Tamil Nadu.
+
+## 5.2 Exact Demonstration Steps
+
+STEP 1 — PURCHASE
+
+Record a purchase of 60 kg flour at ₹45/kg.
+
+STEP 2 — PRODUCTION
+
+Start one Murukku 200 g production run.
+
+Issue:
+- Flour: 40 kg.
+- Cooking oil: 10.5 L (0.5 L above standard).
+- Spice mix: 1.2 kg.
+
+STEP 3 — ACTUAL OUTPUT AND WASTAGE
+
+Record:
+- 188 good packets.
+- 6 damaged pouches.
+- 9 cartons used.
+
+STEP 4 — SALESMAN A
+
+Salesman A, using the mobile interface, places an order for Retailer A in Tamil Nadu:
+
+150 packets.
+
+STEP 5 — ADMIN APPROVAL AND BILLING
+
+Admin:
+- Verifies the order.
+- Approves it.
+- Raises GST invoice.
+- Uses CGST + SGST.
+- Records dispatch.
+
+STEP 6 — SALESMAN B
+
+Salesman B places an order for Distributor B in Karnataka:
+
+120 packets.
+
+The application must show insufficient stock and flag the shortage.
+
+STEP 7 — PAYMENT
+
+Record ₹4,000 received from Retailer A.
+
+STEP 8 — COSTING
+
+Add production expenses:
+- Labour: ₹1,200.
+- Gas/power: ₹600.
+
+Calculate and display cost per packet.
+
+STEP 9 — REPORTS
+
+Generate the month's reports listed in section 4.6.
+
+## 5.3 Expected Results
+
+Automated tests must validate these exact expected results.
+
+| Check | Expected |
+|---|---|
+| Flour closing balance | 120 kg (100 + 60 − 40) |
+| Oil closing balance | 19.5 L |
+| Pouches closing balance | 306 (188 used + 6 damaged) |
+| Finished goods after run | 238 packets (50 + 188) |
+| Finished goods after Retailer A dispatch | 88 packets |
+| Yield variance | 188 vs 200 expected, −6%, flagged |
+| Oil consumption variance | +5%, flagged |
+| Retailer A invoice | ₹7,500 taxable + ₹187.50 CGST + ₹187.50 SGST = ₹7,875 |
+| Retailer A outstanding | ₹3,875 |
+| Distributor B order | Shortage of 32 packets flagged; IGST applies if invoiced |
+| Cost per packet | Your calculated figure, with valuation and overhead rule stated |
+
+Additional derived balance:
+- Spice mix: 3.8 kg.
+- Cartons: 21 pieces (30 opening minus 9 used).
+
+Important:
+- The assignment's expected pouches balance is 306.
+- The assignment specifies 9 cartons used for 188 good packets, although each carton holds 20 packets.
+- Preserve the exact supplied figures.
+- Do not silently alter the benchmark to resolve the packaging-capacity discrepancy.
+- Record and explain this assumption in the README/design note.
+
+If calculated numbers differ, explain the reason. Reasoned differences are acceptable; unexplained differences are not.
+
+# SECTION 6 — SCOPE AND PRIORITIES
+
+A smaller system that runs the benchmark correctly is better than a larger system that does not.
+
+Build in this order.
+
+## 6.1 MUST HAVE — Minimum to be considered
+
+All of these must work:
+
+1. Login with at least three roles:
+   - Salesman.
+   - Admin.
+   - Production.
+
+2. Product, customer, raw-material and BOM masters.
+
+3. Mobile-friendly order entry and admin approval.
+
+4. GST invoice as PDF.
+
+5. Production run that updates raw-material and finished-goods stock automatically.
+
+6. Planned-versus-actual consumption and yield, with variance shown.
+
+7. Stock summary and stock ledger.
+
+8. Sales register and stock report exportable to Excel/CSV.
+
+Do not sacrifice any of these for decorative features.
+
+## 6.2 SHOULD HAVE
+
+Implement these after the must-haves:
+
+- Purchases and supplier records.
+- Payments, outstanding and ageing.
+- Cost per packet with overheads.
+- GST summary report.
+- Variance alerts beyond a tolerance.
+- Owner dashboard.
+
+## 6.3 STRETCH GOALS — Choose any
+
+Optional enhancements:
+
+- Offline order capture with sync.
+- Batch and expiry tracking, first-expiry-first-out dispatch.
+- Reorder levels and low-stock alerts for raw materials.
+- Production planning from pending orders, such as calculating how many batches are needed to fulfil today's orders.
+- Salesman route or visit log with GPS check-in.
+- Tally-compatible export.
+- e-Invoice/e-Way Bill data format with a mocked government API.
+- Tamil-language interface for floor staff.
+
+Only implement stretch features after the mandatory workflow works correctly.
+
+With our three-day deadline, do not overengineer stretch goals.
+
+# SECTION 7 — TECHNICAL EXPECTATIONS
+
+## 7.1 Stack Selection
+
+The assignment permits:
+- Web applications.
+- Native mobile applications.
+- Progressive Web Apps.
+- Low-code solutions.
+- Combinations of these.
+
+Choose the fastest reliable architecture appropriate to the existing project.
+
+Explain the selected stack in two or three sentences in the README.
+
+Do not change the current stack without a compelling reason.
+
+## 7.2 Real Database
+
+A real database with an explainable schema is mandatory.
+
+Stock balances must be derived from, or reconciled against, a ledger of movements.
+
+Never implement stock as a number that users can simply overwrite.
+
+## 7.3 Correctness Over Polish
+
+Quantities and money must not drift through rounding.
+
+Use decimal arithmetic or integer-paisa arithmetic for money.
+
+Never use floating-point arithmetic for financial calculations.
+
+Use appropriate precision for:
+- Weights.
+- Volumes.
+- Packaging quantities.
+- Unit conversions.
+- Tax calculations.
+- Production costs.
+
+## 7.4 Traceability
+
+Every stock movement must link to its source:
+- Purchase.
+- Production run.
+- Invoice.
+- Adjustment.
+
+Provide a traceable stock ledger.
+
+## 7.5 Audit Trail
+
+Edits to invoices and production runs must be logged with:
+- User.
+- Date and time.
+- Relevant record.
+- Action performed.
+
+Posted invoices must be cancelled using a credit note, not deleted.
+
+Do not silently overwrite historical business transactions.
+
+## 7.6 Seed Data
+
+Create a script or file that loads the exact section 5 master data.
+
+Evaluators must be able to rerun the benchmark.
+
+The seed data must be deterministic and must not duplicate transactions every time it is executed.
+
+## 7.7 Deployability
+
+Provide either:
+- A hosted demo link, or
+- A single command to run the application locally, using Docker Compose or a similarly simple approach where practical.
+
+Test the setup from a clean state.
+
+## 7.8 AI and Open-Source Usage
+
+AI coding assistants, open-source libraries and templates are permitted.
+
+However, I must understand every part of the submission because shortlisted candidates will be asked to explain and change the code live.
+
+Therefore:
+- Explain major implementation decisions.
+- Avoid unnecessary abstractions.
+- Avoid unexplainable generated code.
+- Keep code readable.
+- Document important assumptions.
+- Prepare me to explain the application in an interview.
+
+# SECTION 8 — DELIVERABLES
+
+Submit one public GitHub or GitLab repository containing all required deliverables.
+
+## 8.1 Source Code
+
+- Complete source code.
+- Clear commit history.
+- Sensible incremental commits.
+- Do not submit everything in one single "final upload" commit.
+
+## 8.2 README
+
+Cover:
+- Setup instructions.
+- Selected technology stack and why.
+- Features implemented against the section 6 scope tiers.
+- Assumptions.
+- Known gaps.
+- Benchmark results.
+- Explanations for any differences in benchmark numbers.
+
+## 8.3 Design Note
+
+Maximum two pages, PDF or Markdown.
+
+Must include:
+- Data model or ER diagram.
+- How stock movements are computed.
+- How BOM consumption is computed.
+- Costing method.
+- Inventory valuation method.
+- Overhead allocation rule.
+
+## 8.4 Demo Video
+
+Maximum eight minutes.
+
+Use an unlisted YouTube or Drive link.
+
+Walk through the complete section 5 benchmark scenario in order.
+
+Show both:
+- Mobile salesman view.
+- Factory admin view.
+
+Also demonstrate production and reporting.
+
+## 8.5 Live Link or Run Command
+
+Provide:
+- Hosted demo or simple local run command.
+- Test logins for every role.
+- Clear instructions for evaluators.
+
+# SECTION 9 — EVALUATION CRITERIA
+
+Optimise development around the actual evaluation weights.
+
+| Criterion | What evaluators look for | Weight |
+|---|---|---:|
+| Benchmark correctness | Section 5 results match or differences are explained | 30% |
+| Production and inventory design | BOM, unit conversion, ledger-based stock and variance logic | 20% |
+| Sales-to-invoice flow | Mobile order, approval, GST invoice, dispatch and stock checks | 15% |
+| Data model and code quality | Clean schema, readable code, sensible structure and tests | 15% |
+| Usability | Salesman can place an order in under one minute; screens fit each role | 10% |
+| Reports and documentation | Auditor-ready exports, README and design note | 10% |
+| Stretch goals | Bonus after must-haves work | Up to +10% |
+
+Development priority must reflect these weights.
+
+Do not spend excessive time on low-value visual details while the benchmark is broken.
+
+## Interview Preparation
+
+Shortlisted candidates have a 30-minute interview consisting of:
+- Live application walkthrough.
+- Questions about design choices.
+- A small change made on the spot.
+
+Example change:
+"Add a second pack size of 500 g sharing the same BOM."
+
+Design the database and product model so that a second pack size can be introduced without rewriting the production engine.
+
+Help me understand:
+- Database relationships.
+- Stock ledger.
+- BOM logic.
+- Unit conversion.
+- Tax calculations.
+- Costing.
+- Role permissions.
+- API flow.
+- Testing.
+
+# SECTION 10 — RULES AND TIMELINE
+
+The original assignment timeline contains placeholders for:
+- Problem released date.
+- Questions window and contact.
+- Submission deadline and form link.
+- Shortlist announcement.
+- Interview date range.
+
+Do not invent or replace these official dates. They must be confirmed from the actual communication from NIT.
+
+Follow these assignment rules:
+
+1. The business is a realistic composite. Where something is unclear, make a reasonable assumption and document it.
+
+2. Use only the dummy data in section 5 and data you invent.
+
+3. Do not use real customer or company data.
+
+4. Plagiarised or copied submissions are disqualified.
+
+5. Two submissions with substantially the same code are both disqualified.
+
+6. The candidate retains rights to their code.
+
+7. By submitting, the candidate allows the evaluation panel to run and review it.
+
+8. This is an individual assignment. Team submissions will not be accepted.
+
+Write original implementation code. AI assistance is allowed, but the final work must be understood and explainable by the individual candidate.
+
+# ADDITIONAL PRODUCT DESIGN REQUIREMENTS — DREAMS ERP REFERENCES
+
+The four attached Dreams ERP screenshots are the PRIMARY visual design references.
+
+I want FactoryFlow to have a similar commercial ERP quality and layout.
+
+Do not make a generic AI-generated admin dashboard.
+
+## A. Layout
+
+- Fixed left sidebar.
+- Slim horizontal top navigation.
+- Search field.
+- Notifications.
+- User profile.
+- Spacious content area.
+- Page titles and action buttons.
+- Responsive layout.
+
+## B. Visual style
+
+- Clean white/light theme.
+- Very light grey page background.
+- White cards.
+- Subtle borders.
+- Soft shadows.
+- Rounded corners.
+- Professional typography.
+- Dark navy/charcoal text.
+- Teal/green primary accent.
+- Limited complementary accent colours.
+- Consistent Lucide icons.
+- Professional tables and charts.
+- Clear status badges.
+- Consistent spacing.
+
+Avoid:
+- Excessive gradients.
+- Emoji icons.
+- Oversized headings.
+- Random card colours.
+- Excessive animations.
+- Generic CRM or HR dashboard content.
+- Repetitive KPI cards.
+- Decorative elements without purpose.
+
+Study the screenshots for:
+- Sidebar structure.
+- Topbar proportions.
+- Card spacing.
+- KPI layout.
+- Table design.
+- Chart presentation.
+- Information density.
+- Typography.
+- Colour usage.
+
+Use them as design references, not as unrelated content templates.
+
+## C. Inspo MCP
+
+Check whether Inspo MCP is actually installed and connected.
+
+If it is available:
+- Inspect its actual tools.
+- Search manufacturing ERP dashboards.
+- Search inventory management interfaces.
+- Search production and BOM management.
+- Search premium enterprise tables.
+- Search mobile order-entry interfaces.
+
+Use real returned references.
+
+Do not fabricate search results or pretend the MCP integration is working.
+
+If unavailable, report the issue honestly and continue using the four attached Dreams ERP screenshots.
+
+## D. Sidebar Structure
+
+Use the following navigation, adapted to the actual implemented modules.
+
+MAIN
+- Dashboard
+- Analytics
+
+INVENTORY
+- Products
+- Raw Materials
+- Packaging Materials
+- Stock Ledger
+- Suppliers
+
+SALES
+- Customers
+- Sales Orders
+- Invoices
+- Dispatch
+- Payments
+
+PRODUCTION
+- Bill of Materials
+- Production Runs
+- Consumption Variance
+- Costing
+
+PURCHASE
+- Purchases
+- Purchase Orders
+
+FINANCE & REPORTS
+- Expenses
+- GST Reports
+- Sales Reports
+- Stock Reports
+- Production Reports
+- Audit Reports
+
+USER MANAGEMENT
+- Users and Roles
+
+Do not display non-functional modules as completed features.
+
+## E. Dashboard Design
+
+Use a Dreams ERP-inspired dashboard with:
+
+Top row:
+- Today's orders.
+- Pending approvals.
+- Finished-goods stock.
+- Outstanding receivables.
+
+Additional sections:
+- Recent sales orders.
+- Production analytics.
+- Raw-material inventory.
+- Finished-goods inventory.
+- Production yield.
+- Consumption variance.
+- Low-stock alerts.
+- Recent dispatches.
+- Recent payments.
+
+Dashboard figures must come from the actual database.
+
+The dashboard must be different for each role.
+
+## F. Role-Specific UI
+
+Salesman:
+- Mobile-first interface.
+- Fast customer and product selection.
+- Simple quantity entry.
+- Order submission.
+- Order history and status.
+
+Admin:
+- Incoming order queue.
+- Stock verification.
+- Invoice creation.
+- Dispatch.
+- Payment collection.
+
+Production:
+- BOM details.
+- Material issues.
+- Production run entry.
+- Actual output.
+- Wastage.
+- Variance.
+
+Auditor:
+- Read-only reports.
+- Filters.
+- Exports.
+- Traceable transaction details.
+
+Owner:
+- Business summary.
+- Stock.
+- Orders.
+- Production.
+- Costing.
+- Alerts.
+- Receivables.
+
+# THREE-DAY EXECUTION PLAN
+
+Time is limited. Prioritise working functionality over unnecessary enhancements.
+
+## DAY 1 — Foundation and core data
+
+- Inspect the existing project.
+- Read the official assignment.
+- Inspect current UI and backend.
+- Verify Inspo MCP.
+- Preserve useful existing architecture.
+- Correct the business domain and seed data.
+- Implement database schema.
+- Implement authentication and roles.
+- Implement products, customers, raw materials and BOM.
+- Implement purchases and stock ledger.
+- Implement salesman order entry.
+- Verify database and API operations.
+
+## DAY 2 — Critical workflows
+
+- Admin order verification.
+- Stock availability checks.
+- GST invoice generation and PDF.
+- Dispatch and finished-goods stock deduction.
+- Production runs.
+- Raw-material consumption.
+- Packaging consumption.
+- Automatic stock movements.
+- Planned-versus-actual variance.
+- Yield variance.
+- Production costing.
+- Automated benchmark tests.
+
+## DAY 3 — Submission preparation
+
+- Payments and outstanding.
+- Monthly reports.
+- CSV/Excel/PDF exports.
+- Owner and auditor dashboards.
+- Complete exact benchmark demonstration.
+- Fix critical defects.
+- Check all role permissions.
+- Refine responsive UI.
+- README.
+- Two-page design note.
+- Git commit history.
+- Local deployment verification.
+- Test credentials.
+- Eight-minute maximum demo video.
+
+Stretch features must not delay the mandatory workflow.
+
+# STRICT IMPLEMENTATION RULES
+
+1. Inspect the current codebase before changing files.
+
+2. Do not discard working features without justification.
+
+3. Do not rewrite the entire application simply to make it look different.
+
+4. Preserve the existing stack unless a real technical issue requires a change.
+
+5. Do not change the official benchmark data.
+
+6. Do not hardcode dashboard metrics as live values.
+
+7. Do not create buttons that do nothing.
+
+8. Do not create fake backend responses.
+
+9. Do not mark unimplemented modules as completed.
+
+10. Do not claim tests passed unless they were actually executed.
+
+11. Do not claim 100% completion based on tests for an incorrect scenario.
+
+12. Use transactions for related stock and financial updates.
+
+13. Keep stock ledger movements traceable.
+
+14. Enforce role permissions on the backend.
+
+15. Use correct monetary arithmetic.
+
+16. Explain important implementation decisions in beginner-friendly language.
+
+17. Test each major workflow before proceeding.
+
+18. Do not make destructive changes without explaining them.
+
+19. Document every reasonable assumption.
+
+20. Prioritise mandatory assignment requirements over optional design features.
+
+# FIRST ACTION — INSPECTION AND IMPLEMENTATION
+
+Before modifying the application:
+
+1. Inspect the complete existing project structure.
+2. Read the official assignment document.
+3. Inspect the current database schema.
+4. Inspect existing frontend pages.
+5. Inspect backend endpoints and authentication.
+6. Inspect existing seed data.
+7. Inspect automated tests.
+8. Verify whether Inspo MCP is available.
+9. Review the four Dreams ERP screenshots.
+10. Compare the existing project with every section of this specification.
+
+Create a requirement traceability checklist containing:
+- Original NIT requirement.
+- Relevant existing file/module.
+- Current status: working, partially working, missing or incorrect.
+- Required correction.
+- Test needed to verify it.
+
+Then present a concise implementation plan for the remaining three days.
+
+After the inspection, start implementing the highest-priority corrections in small stages. Do not spend excessive time planning.
+
+When changing files, report:
+- What changed.
+- Why it changed.
+- How to test it.
+- What is still incomplete.
+
+# FINAL ACCEPTANCE CRITERIA
+
+FactoryFlow is ready for submission only when:
+
+- It follows the actual NIT food-manufacturing scenario.
+- All mandatory scope items work.
+- All five roles are implemented.
+- The exact benchmark can be executed end to end.
+- Expected stock, tax, yield and outstanding figures are verified.
+- Stock movements are ledger-based and traceable.
+- Production and costing are explainable.
+- Reports can be generated and exported.
+- The interface follows the attached Dreams ERP design direction.
+- The application can run from the documented instructions.
+- README and design note are complete.
+- Demo video is ready.
+- Git repository contains meaningful commit history.
+- I can explain the application and its technical choices in a 30-minute interview.
+
+**FINAL GOAL: Build FactoryFlow as a professionally designed commercial-style ERP, visually inspired by Dreams ERP, while satisfying every applicable requirement, benchmark, technical expectation, deliverable and rule in the original NIT Tiruchirappalli assignment.**
