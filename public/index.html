@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>FactoryFlow - Manufacturing ERP</title>
+  <title>FactoryFlow — Enterprise Food Processing ERP</title>
   <link rel="stylesheet" href="/css/style.css">
 </head>
 <body>
@@ -16,30 +16,49 @@
     <div class="auth-card">
       <div class="auth-header">
         <div class="auth-logo">
-          <span>⚙️</span>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M2 20a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8l-7 5V8l-7 5V4a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/>
+            <path d="M17 18h1"/><path d="M12 18h1"/><path d="M7 18h1"/>
+          </svg>
           <span>FactoryFlow</span>
         </div>
-        <div class="auth-badge">NIT Tiruchirappalli Internship ERP</div>
         <p style="font-size: 13px; color: var(--text-muted); margin-top: 8px;">
           Production, Inventory &amp; Order-to-Cash System
         </p>
       </div>
 
-      <!-- Quick 1-Click Role Switcher for Evaluation -->
+      <!-- Quick 1-Click Role Switcher -->
       <div class="demo-roles">
-        <div class="demo-roles-title">⚡ 1-Click Role Switcher (Evaluation Demo)</div>
+        <div class="demo-roles-title">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
+          </svg>
+          <span>1-Click Role Switcher</span>
+        </div>
         <div class="demo-role-btns">
           <button type="button" class="demo-btn" onclick="quickFillLogin('admin@factoryflow.local', 'password123')">
-            <strong>Administrator</strong><br><span style="font-size: 10px; color: var(--text-muted)">Full ERP Access</span>
+            <strong>Factory Admin</strong>
+            <span style="font-size: 10px; color: var(--text-muted)">Approvals, Invoicing &amp; Dispatch</span>
           </button>
           <button type="button" class="demo-btn" onclick="quickFillLogin('production@factoryflow.local', 'password123')">
-            <strong>Production Head</strong><br><span style="font-size: 10px; color: var(--text-muted)">Work Orders &amp; BOM</span>
+            <strong>Production Head</strong>
+            <span style="font-size: 10px; color: var(--text-muted)">Work Orders, Issuance &amp; Yield</span>
           </button>
-          <button type="button" class="demo-btn" onclick="quickFillLogin('inventory@factoryflow.local', 'password123')">
-            <strong>Inventory Lead</strong><br><span style="font-size: 10px; color: var(--text-muted)">Stock &amp; Ledger</span>
+          <button type="button" class="demo-btn" onclick="quickFillLogin('salesmana@factoryflow.local', 'password123')">
+            <strong>Salesman A (Retailer A)</strong>
+            <span style="font-size: 10px; color: var(--text-muted)">150 Pkt Order Entry &amp; Track</span>
           </button>
-          <button type="button" class="demo-btn" onclick="quickFillLogin('sales@factoryflow.local', 'password123')">
-            <strong>Sales Officer</strong><br><span style="font-size: 10px; color: var(--text-muted)">Orders &amp; Invoices</span>
+          <button type="button" class="demo-btn" onclick="quickFillLogin('salesmanb@factoryflow.local', 'password123')">
+            <strong>Salesman B (Distributor B)</strong>
+            <span style="font-size: 10px; color: var(--text-muted)">120 Pkt Shortage Detection</span>
+          </button>
+          <button type="button" class="demo-btn" onclick="quickFillLogin('accountant@factoryflow.local', 'password123')">
+            <strong>Accountant / Auditor</strong>
+            <span style="font-size: 10px; color: var(--text-muted)">Read-Only GST &amp; Audit Trail</span>
+          </button>
+          <button type="button" class="demo-btn" onclick="quickFillLogin('owner@factoryflow.local', 'password123')">
+            <strong>Business Owner</strong>
+            <span style="font-size: 10px; color: var(--text-muted)">Executive Margins &amp; Costing</span>
           </button>
         </div>
       </div>
@@ -55,7 +74,11 @@
           <input type="password" id="login-password" class="form-control" required placeholder="••••••••" value="password123">
         </div>
         <button type="submit" id="btn-login-submit" class="btn btn-primary" style="width: 100%; margin-top: 8px;">
-          Sign In to FactoryFlow
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect width="18" height="11" x="3" y="11" rx="2" ry="2"/>
+            <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+          </svg>
+          <span>Sign In to FactoryFlow</span>
         </button>
       </form>
     </div>
@@ -63,68 +86,136 @@
 
   <!-- 2. Main ERP Dashboard Shell -->
   <div id="view-app" class="app-container hidden">
+    <!-- Mobile Drawer Backdrop Overlay -->
+    <div id="sidebar-backdrop" class="sidebar-backdrop hidden" onclick="toggleSidebar()"></div>
+
     <!-- Sidebar Navigation -->
     <aside class="sidebar">
       <div class="sidebar-header">
-        <span style="font-size: 24px;">🏭</span>
+        <div class="sidebar-brand-icon">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M2 20a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8l-7 5V8l-7 5V4a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/>
+            <path d="M17 18h1"/><path d="M12 18h1"/><path d="M7 18h1"/>
+          </svg>
+        </div>
         <div>
           <div class="sidebar-brand">FactoryFlow</div>
-          <div class="sidebar-subbrand">Manufacturing ERP</div>
+          <div class="sidebar-subbrand">Food Processing ERP</div>
         </div>
       </div>
 
       <nav class="sidebar-nav">
-        <div class="nav-section-title">Core Operations</div>
+        <!-- GROUP 1: MAIN -->
+        <div class="nav-section-title">Main</div>
         <a class="nav-link active" onclick="navigateTo('dashboard')">
-          <span>📊</span> <span>Executive Dashboard</span>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect width="7" height="9" x="3" y="3" rx="1"/>
+            <rect width="7" height="5" x="14" y="3" rx="1"/>
+            <rect width="7" height="9" x="14" y="12" rx="1"/>
+            <rect width="7" height="5" x="3" y="16" rx="1"/>
+          </svg>
+          <span>Executive Dashboard</span>
         </a>
 
-        <div class="nav-section-title">Master Data</div>
+        <!-- GROUP 2: INVENTORY & STORES -->
+        <div class="nav-section-title">Inventory &amp; Stores</div>
         <a class="nav-link" onclick="navigateTo('items')">
-          <span>📦</span> <span>Items &amp; Materials</span>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="m7.5 4.27 9 5.15"/>
+            <path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/>
+            <path d="m3.3 7 8.7 5 8.7-5"/>
+            <path d="M12 22V12"/>
+          </svg>
+          <span>Items &amp; Materials</span>
+        </a>
+        <a class="nav-link" onclick="navigateTo('inventory')">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/>
+            <path d="m22 12.5-9.17 4.16a2 2 0 0 1-1.66 0L2 12.5"/>
+            <path d="m22 17.5-9.17 4.16a2 2 0 0 1-1.66 0L2 17.5"/>
+          </svg>
+          <span>Stock &amp; Ledger</span>
+        </a>
+
+        <!-- GROUP 3: PRODUCTION & SHOP FLOOR -->
+        <div class="nav-section-title">Production &amp; Shop Floor</div>
+        <a class="nav-link" onclick="navigateTo('production')">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>
+          </svg>
+          <span>Work Orders &amp; Yield</span>
         </a>
         <a class="nav-link" onclick="navigateTo('boms')">
-          <span>📋</span> <span>Bills of Materials (BOM)</span>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect width="8" height="4" x="8" y="2" rx="1" ry="1"/>
+            <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/>
+            <path d="M12 11h4"/><path d="M12 16h4"/><path d="M8 11h.01"/><path d="M8 16h.01"/>
+          </svg>
+          <span>Bills of Materials (BOM)</span>
         </a>
         <a class="nav-link" onclick="navigateTo('work-centers')">
-          <span>⚙️</span> <span>Work Centers</span>
-        </a>
-        <a class="nav-link" onclick="navigateTo('customers')">
-          <span>🏢</span> <span>Customers Master</span>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/>
+          </svg>
+          <span>Work Centers</span>
         </a>
 
-        <div class="nav-section-title">Operations &amp; Execution</div>
-        <a class="nav-link" onclick="navigateTo('inventory')">
-          <span>🏬</span> <span>Inventory &amp; Ledger</span>
-        </a>
-        <a class="nav-link" onclick="navigateTo('production')">
-          <span>🛠️</span> <span>Production &amp; Work Orders</span>
+        <!-- GROUP 4: SALES & DISTRIBUTION -->
+        <div class="nav-section-title">Sales &amp; Distribution</div>
+        <a class="nav-link" onclick="navigateTo('customers')">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/>
+            <path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>
+          </svg>
+          <span>Customers Master</span>
         </a>
         <a class="nav-link" onclick="navigateTo('sales')">
-          <span>🛒</span> <span>Sales &amp; Dispatch</span>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="8" cy="21" r="1"/><circle cx="19" cy="21" r="1"/>
+            <path d="M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12"/>
+          </svg>
+          <span>Sales Orders &amp; Dispatch</span>
         </a>
         <a class="nav-link" onclick="navigateTo('invoices')">
-          <span>🧾</span> <span>Invoices (Order-to-Cash)</span>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"/>
+            <path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8"/><path d="M12 6v12"/>
+          </svg>
+          <span>Invoices (Order-to-Cash)</span>
         </a>
 
-        <div class="nav-section-title">Analytics &amp; Compliance</div>
+        <!-- GROUP 5: FINANCE & ANALYTICS -->
+        <div class="nav-section-title">Finance &amp; Analytics</div>
         <a class="nav-link" onclick="navigateTo('reports')">
-          <span>📈</span> <span>Yield, Cost &amp; Profit Margins</span>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/>
+          </svg>
+          <span>Yield, Cost &amp; Margins</span>
         </a>
+
+        <!-- GROUP 6: SYSTEM COMPLIANCE -->
+        <div class="nav-section-title">System Compliance</div>
         <a class="nav-link" onclick="navigateTo('audit')">
-          <span>🛡️</span> <span>System Audit Trail</span>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>
+            <path d="m9 12 2 2 4-4"/>
+          </svg>
+          <span>System Audit Trail</span>
         </a>
       </nav>
 
       <!-- Sidebar User Profile Footer -->
       <div class="sidebar-footer">
         <div class="user-card">
+          <div class="user-avatar" id="current-user-avatar">U</div>
           <div class="user-info">
             <div id="current-user-name" class="user-name">User Name</div>
             <div id="current-user-role" class="user-role-badge role-admin">Role</div>
           </div>
-          <button class="btn btn-secondary btn-sm" onclick="handleLogout()" title="Logout" style="padding: 4px 8px;">
-            🚪
+          <button class="btn btn-secondary btn-sm" onclick="handleLogout()" title="Sign Out" style="padding: 6px 8px;">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/>
+            </svg>
           </button>
         </div>
       </div>
@@ -134,16 +225,24 @@
     <div class="main-wrapper">
       <!-- Top Navigation Header -->
       <header class="top-bar">
-        <div class="page-title-box">
-          <h1 id="page-heading">Executive Dashboard</h1>
-          <p id="page-subheading">Manufacturing Performance &amp; Material Health</p>
+        <div class="top-bar-left">
+          <button id="menu-toggle" class="menu-toggle-btn" onclick="toggleSidebar()" aria-label="Toggle Navigation">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="4" x2="20" y1="12" y2="12"/><line x1="4" x2="20" y1="6" y2="6"/><line x1="4" x2="20" y1="18" y2="18"/>
+            </svg>
+          </button>
+          <div class="page-title-box">
+            <h1 id="page-heading">Executive Dashboard</h1>
+            <p id="page-subheading">Manufacturing Performance &amp; Material Health</p>
+          </div>
         </div>
+
         <div class="top-bar-actions">
-          <span style="font-size: 12px; color: var(--text-muted); background: var(--bg-main); padding: 6px 12px; border-radius: 6px; border: 1px solid var(--border);">
-            📍 Benchmark: NIT Tiruchirappalli
-          </span>
           <button class="btn btn-secondary btn-sm" onclick="refreshCurrentView()">
-            🔄 Refresh
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>
+            </svg>
+            <span>Refresh</span>
           </button>
         </div>
       </header>
@@ -157,6 +256,16 @@
 
   <!-- Reusable Modal Container -->
   <div id="modal-container" class="modal-backdrop hidden"></div>
+
+  <!-- Responsive Navigation Controller -->
+  <script>
+    function toggleSidebar() {
+      const sidebar = document.querySelector('.sidebar');
+      const backdrop = document.getElementById('sidebar-backdrop');
+      if (sidebar) sidebar.classList.toggle('open');
+      if (backdrop) backdrop.classList.toggle('hidden');
+    }
+  </script>
 
   <script src="/js/api.js"></script>
   <script src="/js/app.js"></script>

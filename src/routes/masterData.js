@@ -16,6 +16,44 @@ const router = express.Router();
 const db = require('../db/database');
 const { authenticate, requireRole, logAudit } = require('../middleware/auth');
 const fmt = require('../services/formatters');
+const stock = require('../services/stockService');
+
+// Helper: compute standard BOM material cost using integer centi-paise math
+function computeBomMaterialCost(bomId, expectedOutput) {
+  const lines = db.prepare(`
+    SELECT bi.*, ci.sku as component_sku, ci.name as component_name,
+           ci.category as component_category, ci.base_uom, ci.display_uom,
+           ci.base_per_display, ci.unit_cost_cp, ci.current_stock as component_stock
+    FROM bom_items bi
+    JOIN items ci ON ci.id = bi.component_item_id
+    WHERE bi.bom_id = ? ORDER BY bi.id
+  `).all(bomId);
+
+  let batchMaterialCostPaise = 0;
+  const enrichedLines = lines.map(c => {
+    const lineCostPaise = stock.calcConsumptionPaise(c.quantity, c.unit_cost_cp, c.base_per_display);
+    batchMaterialCostPaise += lineCostPaise;
+    return {
+      ...c,
+      display_qty: fmt.toDisplay(c.quantity, c.base_per_display),
+      display_stock: fmt.toDisplay(c.component_stock, c.base_per_display),
+      unit_cost_rupees: fmt.cpToRupees(c.unit_cost_cp),
+      line_cost_paise: lineCostPaise,
+      line_cost_rupees: fmt.paiseToRupees(lineCostPaise)
+    };
+  });
+
+  const output = expectedOutput > 0 ? expectedOutput : 1;
+  const unitMaterialCostCp = Math.round((batchMaterialCostPaise * 100) / output);
+
+  return {
+    components: enrichedLines,
+    batch_material_cost_paise: batchMaterialCostPaise,
+    batch_material_cost_rupees: fmt.paiseToRupees(batchMaterialCostPaise),
+    unit_material_cost_cp: unitMaterialCostCp,
+    unit_material_cost_rupees: fmt.cpToRupees(unitMaterialCostCp)
+  };
+}
 
 // ═══════════════════════════════════════════════════════════════
 // 1. ITEMS
@@ -27,7 +65,9 @@ router.get('/items', authenticate, (req, res) => {
 
   let sql = `
     SELECT i.*,
-      (SELECT COUNT(*) FROM boms b WHERE b.item_id = i.id AND b.status = 'ACTIVE') as has_active_bom
+      (SELECT COUNT(*) FROM boms b WHERE b.item_id = i.id AND b.status = 'ACTIVE') as has_active_bom,
+      (SELECT b.id FROM boms b WHERE b.item_id = i.id AND b.status = 'ACTIVE' ORDER BY b.id DESC LIMIT 1) as active_bom_id,
+      (SELECT b.expected_output FROM boms b WHERE b.item_id = i.id AND b.status = 'ACTIVE' ORDER BY b.id DESC LIMIT 1) as active_bom_output
     FROM items i WHERE 1=1
   `;
   const params = [];
@@ -39,13 +79,23 @@ router.get('/items', authenticate, (req, res) => {
 
   const items = db.prepare(sql).all(...params);
 
-  // Add display-friendly values
-  const enriched = items.map(it => ({
-    ...it,
-    display_stock: fmt.toDisplay(it.current_stock, it.base_per_display),
-    display_cost_rupees: fmt.cpToRupees(it.unit_cost_cp),
-    display_selling_rupees: fmt.paiseToRupees(it.selling_price_paise)
-  }));
+  // Add display-friendly values and standard BOM material cost (distinct from actual batch production cost)
+  const enriched = items.map(it => {
+    let bomCost = null;
+    if (it.category === 'FINISHED' && it.active_bom_id) {
+      bomCost = computeBomMaterialCost(it.active_bom_id, it.active_bom_output);
+    }
+    return {
+      ...it,
+      display_stock: fmt.toDisplay(it.current_stock, it.base_per_display),
+      display_cost_rupees: fmt.cpToRupees(it.unit_cost_cp),
+      display_selling_rupees: fmt.paiseToRupees(it.selling_price_paise),
+      standard_bom_batch_cost_paise: bomCost ? bomCost.batch_material_cost_paise : null,
+      standard_bom_batch_cost_rupees: bomCost ? bomCost.batch_material_cost_rupees : null,
+      standard_bom_unit_cost_cp: bomCost ? bomCost.unit_material_cost_cp : null,
+      standard_bom_unit_cost_rupees: bomCost ? bomCost.unit_material_cost_rupees : null
+    };
+  });
 
   res.json({ items: enriched });
 });
@@ -164,6 +214,7 @@ router.get('/boms', authenticate, (req, res) => {
   const boms = db.prepare(`
     SELECT b.*, fi.sku as finished_good_sku, fi.name as finished_good_name,
            fi.display_uom as finished_good_uom,
+           fi.selling_price_paise as finished_good_selling_price_paise,
            COUNT(bi.id) as component_count
     FROM boms b
     JOIN items fi ON fi.id = b.item_id
@@ -171,26 +222,39 @@ router.get('/boms', authenticate, (req, res) => {
     GROUP BY b.id
     ORDER BY b.id DESC
   `).all();
-  res.json({ boms });
+
+  const enriched = boms.map(b => {
+    const cost = computeBomMaterialCost(b.id, b.expected_output);
+    return {
+      ...b,
+      finished_good_selling_price_rupees: fmt.paiseToRupees(b.finished_good_selling_price_paise || 0),
+      standard_bom_batch_cost_paise: cost.batch_material_cost_paise,
+      standard_bom_batch_cost_rupees: cost.batch_material_cost_rupees,
+      standard_bom_unit_cost_cp: cost.unit_material_cost_cp,
+      standard_bom_unit_cost_rupees: cost.unit_material_cost_rupees
+    };
+  });
+
+  res.json({ boms: enriched });
 });
 
 // GET /api/boms/:id
 router.get('/boms/:id', authenticate, (req, res) => {
   const bom = db.prepare(`
     SELECT b.*, fi.sku as finished_good_sku, fi.name as finished_good_name,
-           fi.display_uom as finished_good_uom
+           fi.display_uom as finished_good_uom,
+           fi.selling_price_paise as finished_good_selling_price_paise
     FROM boms b JOIN items fi ON fi.id = b.item_id WHERE b.id = ?
   `).get(Number(req.params.id));
   if (!bom) return res.status(404).json({ error: 'BOM not found.' });
 
-  bom.components = db.prepare(`
-    SELECT bi.*, ci.sku as component_sku, ci.name as component_name,
-           ci.category as component_category, ci.base_uom, ci.display_uom,
-           ci.base_per_display, ci.unit_cost_cp, ci.current_stock as component_stock
-    FROM bom_items bi
-    JOIN items ci ON ci.id = bi.component_item_id
-    WHERE bi.bom_id = ? ORDER BY bi.id
-  `).all(bom.id);
+  const cost = computeBomMaterialCost(bom.id, bom.expected_output);
+  bom.components = cost.components;
+  bom.finished_good_selling_price_rupees = fmt.paiseToRupees(bom.finished_good_selling_price_paise || 0);
+  bom.standard_bom_batch_cost_paise = cost.batch_material_cost_paise;
+  bom.standard_bom_batch_cost_rupees = cost.batch_material_cost_rupees;
+  bom.standard_bom_unit_cost_cp = cost.unit_material_cost_cp;
+  bom.standard_bom_unit_cost_rupees = cost.unit_material_cost_rupees;
 
   res.json({ bom });
 });
@@ -255,7 +319,9 @@ router.get('/customers', authenticate, (req, res) => {
   let sql = `
     SELECT c.*,
       u.name as salesman_name,
-      (SELECT COUNT(*) FROM sales_orders so WHERE so.customer_id = c.id) as total_orders
+      (SELECT COUNT(*) FROM sales_orders so WHERE so.customer_id = c.id) as total_orders,
+      (SELECT COALESCE(SUM(inv.grand_total_paise), 0) FROM invoices inv WHERE inv.customer_id = c.id) as total_invoiced_paise,
+      (SELECT COALESCE(SUM(p.amount_paise), 0) FROM payments p JOIN invoices inv ON inv.id = p.invoice_id WHERE inv.customer_id = c.id) as total_paid_paise
     FROM customers c
     LEFT JOIN users u ON u.id = c.salesman_id
   `;
@@ -268,7 +334,14 @@ router.get('/customers', authenticate, (req, res) => {
   }
 
   sql += ' ORDER BY c.name';
-  res.json({ customers: db.prepare(sql).all(...params) });
+  const customers = db.prepare(sql).all(...params).map(c => ({
+    ...c,
+    total_invoiced_rupees: fmt.paiseToRupees(c.total_invoiced_paise),
+    total_paid_rupees: fmt.paiseToRupees(c.total_paid_paise),
+    outstanding_paise: c.total_invoiced_paise - c.total_paid_paise,
+    outstanding_rupees: fmt.paiseToRupees(c.total_invoiced_paise - c.total_paid_paise)
+  }));
+  res.json({ customers });
 });
 
 router.get('/customers/:id', authenticate, (req, res) => {

@@ -35,12 +35,15 @@ router.get('/orders', authenticate, (req, res) => {
   let sql = `
     SELECT so.*,
       c.code as customer_code, c.name as customer_name, c.state_code as customer_state,
+      c.gstin as customer_gstin,
       (SELECT COUNT(*) FROM sales_order_items soi WHERE soi.so_id = so.id) as item_count,
       (SELECT inv.invoice_number FROM invoices inv WHERE inv.so_id = so.id LIMIT 1) as invoice_number,
-      u.name as created_by_name
+      u.name as created_by_name,
+      ru.name as rejected_by_name
     FROM sales_orders so
     JOIN customers c ON c.id = so.customer_id
     LEFT JOIN users u ON u.id = so.created_by
+    LEFT JOIN users ru ON ru.id = so.rejected_by
     WHERE 1=1
   `;
   const params = [];
@@ -55,7 +58,16 @@ router.get('/orders', authenticate, (req, res) => {
   }
 
   sql += ' ORDER BY so.id DESC';
-  res.json({ salesOrders: db.prepare(sql).all(...params) });
+  const orders = db.prepare(sql).all(...params).map(so => ({
+    ...so,
+    subtotal_rupees: fmt.paiseToRupees(so.subtotal_paise),
+    cgst_rupees: fmt.paiseToRupees(so.cgst_paise),
+    sgst_rupees: fmt.paiseToRupees(so.sgst_paise),
+    igst_rupees: fmt.paiseToRupees(so.igst_paise),
+    tax_rupees: fmt.paiseToRupees(so.tax_amount_paise),
+    grand_total_rupees: fmt.paiseToRupees(so.grand_total_paise)
+  }));
+  res.json({ salesOrders: orders });
 });
 
 // ── GET /api/sales/orders/:id ───────────────────────────────────
@@ -66,10 +78,12 @@ router.get('/orders/:id', authenticate, (req, res) => {
       c.email as customer_email, c.phone as customer_phone, c.address as customer_address,
       c.gstin as customer_gstin, c.state_code as customer_state,
       c.payment_terms as customer_payment_terms,
-      u.name as created_by_name
+      u.name as created_by_name,
+      ru.name as rejected_by_name
     FROM sales_orders so
     JOIN customers c ON c.id = so.customer_id
     LEFT JOIN users u ON u.id = so.created_by
+    LEFT JOIN users ru ON ru.id = so.rejected_by
     WHERE so.id = ?
   `).get(soId);
 
@@ -89,10 +103,18 @@ router.get('/orders/:id', authenticate, (req, res) => {
     so.invoice.payments = db.prepare(
       'SELECT * FROM payments WHERE invoice_id = ? ORDER BY payment_date'
     ).all(so.invoice.id);
+    so.invoice.credit_notes = db.prepare(
+      'SELECT cn.*, u.name as created_by_name FROM credit_notes cn LEFT JOIN users u ON u.id = cn.created_by WHERE cn.invoice_id = ? ORDER BY cn.id'
+    ).all(so.invoice.id);
 
     const totalPaid = so.invoice.payments.reduce((s, p) => s + p.amount_paise, 0);
+    const totalCredited = so.invoice.credited_paise || 0;
+    const netInvoice = so.invoice.grand_total_paise - totalCredited;
     so.invoice.total_paid_paise = totalPaid;
-    so.invoice.outstanding_paise = so.invoice.grand_total_paise - totalPaid;
+    so.invoice.credited_paise = totalCredited;
+    so.invoice.net_invoice_paise = netInvoice;
+    so.invoice.outstanding_paise = Math.max(0, netInvoice - totalPaid);
+    so.invoice.customer_credit_paise = Math.max(0, totalPaid - netInvoice);
   }
 
   res.json({ salesOrder: so });
@@ -175,11 +197,120 @@ router.post('/orders', authenticate, requireRole('factory_admin', 'salesman'), (
   logAudit(req.user.id, 'CREATE_SALES_ORDER', 'sales_orders', result.soId, { so_number: soNumber });
 
   res.status(201).json({
-    message: `${soNumber} created (DRAFT)${shortageFl ? ' ⚠ STOCK SHORTAGE' : ''}`,
+    message: `${soNumber} created (DRAFT)${shortageFl ? ' - STOCK SHORTAGE' : ''}`,
     salesOrder: {
       id: result.soId, so_number: soNumber, status: 'DRAFT',
       subtotal_paise: subtotalPaise, tax: gst, grand_total_paise: grandTotalPaise,
       shortage_flag: shortageFl, shortage_qty: shortageQty
+    }
+  });
+});
+
+// ── PUT /api/sales/orders/:id ───────────────────────────────────
+// Admin-only edit of quantities/prices BEFORE approval (DRAFT only).
+// Body: { items: [{ item_id, quantity, unit_price_paise }], notes }
+router.put('/orders/:id', authenticate, requireRole('factory_admin'), (req, res) => {
+  const soId = Number(req.params.id);
+  const so = db.prepare('SELECT * FROM sales_orders WHERE id = ?').get(soId);
+  if (!so) return res.status(404).json({ error: 'Sales order not found.' });
+  if (so.status !== 'DRAFT') {
+    return res.status(400).json({ error: `Cannot edit order in "${so.status}" status. Only DRAFT orders can be edited before approval.` });
+  }
+
+  const { items, notes } = req.body;
+  if (!Array.isArray(items) || items.length === 0) {
+    return res.status(400).json({ error: 'At least 1 line item is required.' });
+  }
+
+  const customer = db.prepare('SELECT * FROM customers WHERE id = ?').get(so.customer_id);
+  if (!customer) return res.status(404).json({ error: 'Customer not found.' });
+
+  const oldItems = db.prepare('SELECT item_id, quantity, unit_price_paise, total_price_paise FROM sales_order_items WHERE so_id = ?').all(soId);
+  const beforeState = {
+    subtotal_paise: so.subtotal_paise,
+    tax_amount_paise: so.tax_amount_paise,
+    grand_total_paise: so.grand_total_paise,
+    items: oldItems
+  };
+
+  let subtotalPaise = 0;
+  const processed = [];
+  for (const line of items) {
+    const item = db.prepare('SELECT * FROM items WHERE id = ?').get(Number(line.item_id));
+    if (!item) return res.status(404).json({ error: `Item ${line.item_id} not found.` });
+
+    const qty = Number(line.quantity);
+    if (!Number.isFinite(qty) || qty <= 0) {
+      return res.status(400).json({ error: `Positive quantity required for ${item.sku}.` });
+    }
+
+    const unitPricePaise = line.unit_price_paise !== undefined ? Number(line.unit_price_paise) : item.selling_price_paise;
+    if (!Number.isFinite(unitPricePaise) || unitPricePaise < 0) {
+      return res.status(400).json({ error: `Valid unit_price_paise required for ${item.sku}.` });
+    }
+
+    const roundedUnitPaise = Math.round(unitPricePaise);
+    const totalPricePaise = Math.round(qty * roundedUnitPaise);
+    subtotalPaise += totalPricePaise;
+    processed.push({ item_id: item.id, quantity: qty, unit_price_paise: roundedUnitPaise, total_price_paise: totalPricePaise });
+  }
+
+  const gstRateBp = db.prepare('SELECT gst_rate_bp FROM items WHERE id = ?').get(processed[0].item_id).gst_rate_bp;
+  const gst = fmt.calculateGST(subtotalPaise, SELLER_STATE, customer.state_code || SELLER_STATE, gstRateBp);
+  const grandTotalPaise = subtotalPaise + gst.totalTax;
+
+  let shortageFl = 0, shortageQty = 0;
+  for (const p of processed) {
+    const stock = db.prepare('SELECT current_stock FROM items WHERE id = ?').get(p.item_id);
+    if (stock.current_stock < p.quantity) {
+      shortageFl = 1;
+      shortageQty += (p.quantity - stock.current_stock);
+    }
+  }
+
+  db.runTransaction(() => {
+    db.prepare('DELETE FROM sales_order_items WHERE so_id = ?').run(soId);
+    const insItem = db.prepare(
+      'INSERT INTO sales_order_items (so_id,item_id,quantity,unit_price_paise,total_price_paise) VALUES (?,?,?,?,?)'
+    );
+    for (const p of processed) {
+      insItem.run(soId, p.item_id, p.quantity, p.unit_price_paise, p.total_price_paise);
+    }
+    db.prepare(`
+      UPDATE sales_orders
+      SET subtotal_paise = ?, tax_type = ?, cgst_paise = ?, sgst_paise = ?, igst_paise = ?,
+          tax_amount_paise = ?, grand_total_paise = ?, shortage_flag = ?, shortage_qty = ?,
+          notes = COALESCE(?, notes)
+      WHERE id = ?
+    `).run(
+      subtotalPaise, gst.taxType, gst.cgst, gst.sgst, gst.igst,
+      gst.totalTax, grandTotalPaise, shortageFl, shortageQty,
+      notes !== undefined ? notes : null, soId
+    );
+  });
+
+  const afterState = {
+    subtotal_paise: subtotalPaise,
+    tax_amount_paise: gst.totalTax,
+    grand_total_paise: grandTotalPaise,
+    items: processed
+  };
+  logAudit(req.user.id, 'EDIT_SALES_ORDER', 'sales_orders', soId, { so_number: so.so_number }, beforeState, afterState);
+
+  res.json({
+    message: `${so.so_number} updated (DRAFT)${shortageFl ? ' - STOCK SHORTAGE' : ''}`,
+    salesOrder: {
+      id: soId,
+      so_number: so.so_number,
+      status: 'DRAFT',
+      subtotal_paise: subtotalPaise,
+      subtotal_rupees: fmt.paiseToRupees(subtotalPaise),
+      tax: gst,
+      tax_rupees: fmt.paiseToRupees(gst.totalTax),
+      grand_total_paise: grandTotalPaise,
+      grand_total_rupees: fmt.paiseToRupees(grandTotalPaise),
+      shortage_flag: shortageFl,
+      shortage_qty: shortageQty
     }
   });
 });
@@ -200,8 +331,65 @@ router.post('/orders/:id/approve', authenticate, requireRole('factory_admin'), (
 
   logAudit(req.user.id, 'APPROVE_SO', 'sales_orders', so.id, { so_number: so.so_number });
   res.json({
-    message: `${so.so_number} approved.${shortages.length > 0 ? ' ⚠ Stock shortage flagged.' : ''}`,
+    message: `${so.so_number} approved.${shortages.length > 0 ? ' Stock shortage flagged.' : ''}`,
     shortages: shortages.map(s => ({ sku: s.sku, need: s.quantity, have: s.current_stock }))
+  });
+});
+
+// ── POST /orders/:id/reject ─────────────────────────────────────
+// Rejects a DRAFT sales order (factory_admin or owner only).
+// Preserves order record & history; sets status = CANCELLED.
+router.post('/orders/:id/reject', authenticate, requireRole('factory_admin'), (req, res) => {
+  const soId = Number(req.params.id);
+  if (!Number.isInteger(soId) || soId <= 0) {
+    return res.status(400).json({ error: 'Invalid sales order ID.' });
+  }
+
+  const so = db.prepare('SELECT * FROM sales_orders WHERE id = ?').get(soId);
+  if (!so) return res.status(404).json({ error: 'Sales order not found.' });
+
+  if (so.status === 'CANCELLED') {
+    return res.status(400).json({ error: 'Sales order is already rejected/cancelled.' });
+  }
+  if (so.status !== 'DRAFT') {
+    return res.status(400).json({ error: `Cannot reject order in "${so.status}" status. Only DRAFT orders can be rejected.` });
+  }
+
+  const reason = String(req.body?.reason || '').trim();
+  if (!reason) {
+    return res.status(400).json({ error: 'Rejection reason is required.' });
+  }
+
+  const rejectedAt = new Date().toISOString();
+  db.runTransaction(() => {
+    db.prepare(`
+      UPDATE sales_orders
+      SET status = 'CANCELLED', rejection_reason = ?, rejected_by = ?, rejected_at = ?
+      WHERE id = ?
+    `).run(reason, req.user.id, rejectedAt, soId);
+  });
+
+  logAudit(
+    req.user.id,
+    'REJECT_SO',
+    'sales_orders',
+    soId,
+    { so_number: so.so_number, reason },
+    { status: so.status, rejection_reason: so.rejection_reason || null },
+    { status: 'CANCELLED', rejection_reason: reason, rejected_by: req.user.id, rejected_at: rejectedAt }
+  );
+
+  res.json({
+    message: `${so.so_number} rejected (CANCELLED).`,
+    salesOrder: {
+      id: soId,
+      so_number: so.so_number,
+      status: 'CANCELLED',
+      rejection_reason: reason,
+      rejected_by: req.user.id,
+      rejected_by_name: req.user.name,
+      rejected_at: rejectedAt
+    }
   });
 });
 
@@ -321,7 +509,8 @@ router.post('/orders/:id/dispatch', authenticate, requireRole('factory_admin'), 
 router.get('/invoices', authenticate, (req, res) => {
   const { status, customer_id } = req.query;
   let sql = `
-    SELECT inv.*, c.code as customer_code, c.name as customer_name, so.so_number
+    SELECT inv.*, c.code as customer_code, c.name as customer_name,
+           c.gstin as customer_gstin, c.state_code as customer_state, so.so_number
     FROM invoices inv
     JOIN customers c ON c.id = inv.customer_id
     JOIN sales_orders so ON so.id = inv.so_id
@@ -334,11 +523,36 @@ router.get('/invoices', authenticate, (req, res) => {
 
   const invoices = db.prepare(sql).all(...params);
 
-  // Enrich with payment totals
+  // Enrich with payment totals, credit notes, and rupee display helpers
   for (const inv of invoices) {
     const paid = db.prepare('SELECT COALESCE(SUM(amount_paise),0) as t FROM payments WHERE invoice_id = ?').get(inv.id);
+    const creditNotes = db.prepare(`
+      SELECT cn.*, u.name as created_by_name
+      FROM credit_notes cn LEFT JOIN users u ON u.id = cn.created_by
+      WHERE cn.invoice_id = ? ORDER BY cn.id
+    `).all(inv.id);
+    const creditedPaise = inv.credited_paise || 0;
+    const netInvoicePaise = inv.grand_total_paise - creditedPaise;
+    const outstandingPaise = Math.max(0, netInvoicePaise - paid.t);
+    const customerCreditPaise = Math.max(0, paid.t - netInvoicePaise);
+
+    inv.credit_notes = creditNotes;
+    inv.credited_paise = creditedPaise;
+    inv.credited_rupees = fmt.paiseToRupees(creditedPaise);
+    inv.net_invoice_paise = netInvoicePaise;
+    inv.net_invoice_rupees = fmt.paiseToRupees(netInvoicePaise);
     inv.total_paid_paise = paid.t;
-    inv.outstanding_paise = inv.grand_total_paise - paid.t;
+    inv.outstanding_paise = outstandingPaise;
+    inv.customer_credit_paise = customerCreditPaise;
+    inv.customer_credit_rupees = fmt.paiseToRupees(customerCreditPaise);
+    inv.subtotal_rupees = fmt.paiseToRupees(inv.subtotal_paise);
+    inv.cgst_rupees = fmt.paiseToRupees(inv.cgst_paise);
+    inv.sgst_rupees = fmt.paiseToRupees(inv.sgst_paise);
+    inv.igst_rupees = fmt.paiseToRupees(inv.igst_paise);
+    inv.tax_rupees = fmt.paiseToRupees(inv.tax_amount_paise);
+    inv.grand_total_rupees = fmt.paiseToRupees(inv.grand_total_paise);
+    inv.total_paid_rupees = fmt.paiseToRupees(paid.t);
+    inv.outstanding_rupees = fmt.paiseToRupees(outstandingPaise);
   }
 
   res.json({ invoices });
@@ -348,10 +562,12 @@ router.get('/invoices/:id', authenticate, (req, res) => {
   const inv = db.prepare(`
     SELECT inv.*, c.code as customer_code, c.name as customer_name,
       c.email as customer_email, c.phone as customer_phone, c.address as customer_address,
-      c.gstin as customer_gstin, so.so_number, so.order_date
+      c.gstin as customer_gstin, c.state_code as customer_state, so.so_number, so.order_date,
+      cu.name as cancelled_by_name
     FROM invoices inv
     JOIN customers c ON c.id = inv.customer_id
     JOIN sales_orders so ON so.id = inv.so_id
+    LEFT JOIN users cu ON cu.id = inv.cancelled_by
     WHERE inv.id = ?
   `).get(Number(req.params.id));
 
@@ -359,10 +575,34 @@ router.get('/invoices/:id', authenticate, (req, res) => {
 
   inv.line_items = db.prepare('SELECT * FROM invoice_items WHERE invoice_id = ?').all(inv.id);
   inv.payments = db.prepare('SELECT * FROM payments WHERE invoice_id = ? ORDER BY payment_date').all(inv.id);
+  inv.credit_notes = db.prepare(`
+    SELECT cn.*, u.name as created_by_name
+    FROM credit_notes cn LEFT JOIN users u ON u.id = cn.created_by
+    WHERE cn.invoice_id = ? ORDER BY cn.id
+  `).all(inv.id);
 
   const totalPaid = inv.payments.reduce((s, p) => s + p.amount_paise, 0);
+  const creditedPaise = inv.credited_paise || 0;
+  const netInvoicePaise = inv.grand_total_paise - creditedPaise;
+  const outstandingPaise = Math.max(0, netInvoicePaise - totalPaid);
+  const customerCreditPaise = Math.max(0, totalPaid - netInvoicePaise);
+
+  inv.credited_paise = creditedPaise;
+  inv.credited_rupees = fmt.paiseToRupees(creditedPaise);
+  inv.net_invoice_paise = netInvoicePaise;
+  inv.net_invoice_rupees = fmt.paiseToRupees(netInvoicePaise);
   inv.total_paid_paise = totalPaid;
-  inv.outstanding_paise = inv.grand_total_paise - totalPaid;
+  inv.outstanding_paise = outstandingPaise;
+  inv.customer_credit_paise = customerCreditPaise;
+  inv.customer_credit_rupees = fmt.paiseToRupees(customerCreditPaise);
+  inv.subtotal_rupees = fmt.paiseToRupees(inv.subtotal_paise);
+  inv.cgst_rupees = fmt.paiseToRupees(inv.cgst_paise);
+  inv.sgst_rupees = fmt.paiseToRupees(inv.sgst_paise);
+  inv.igst_rupees = fmt.paiseToRupees(inv.igst_paise);
+  inv.tax_rupees = fmt.paiseToRupees(inv.tax_amount_paise);
+  inv.grand_total_rupees = fmt.paiseToRupees(inv.grand_total_paise);
+  inv.total_paid_rupees = fmt.paiseToRupees(totalPaid);
+  inv.outstanding_rupees = fmt.paiseToRupees(outstandingPaise);
 
   res.json({ invoice: inv });
 });
@@ -381,6 +621,8 @@ router.post('/invoices/:id/payment', authenticate, requireRole('factory_admin'),
     return res.status(400).json({ error: 'Positive amount_paise required.' });
   }
 
+  const netInvoicePaise = inv.grand_total_paise - (inv.credited_paise || 0);
+
   const result = db.runTransaction(() => {
     db.prepare(`
       INSERT INTO payments (invoice_id,amount_paise,payment_date,payment_method,reference_no,notes,created_by)
@@ -388,9 +630,9 @@ router.post('/invoices/:id/payment', authenticate, requireRole('factory_admin'),
     `).run(invId, amountPaise, req.body.payment_method || 'BANK_TRANSFER',
            req.body.reference_no || null, req.body.notes || '', req.user.id);
 
-    // Derive invoice status
+    // Derive invoice status against net invoice amount (after any credit notes)
     const totalPaid = db.prepare('SELECT COALESCE(SUM(amount_paise),0) as t FROM payments WHERE invoice_id = ?').get(invId).t;
-    const newStatus = totalPaid >= inv.grand_total_paise ? 'PAID' : 'PARTIAL';
+    const newStatus = totalPaid >= netInvoicePaise ? 'PAID' : 'PARTIAL';
 
     db.prepare('UPDATE invoices SET status = ? WHERE id = ?').run(newStatus, invId);
 
@@ -404,8 +646,171 @@ router.post('/invoices/:id/payment', authenticate, requireRole('factory_admin'),
   res.json({
     message: `Payment of ₹${fmt.paiseToRupees(amountPaise)} recorded. Status: ${result.newStatus}`,
     total_paid_paise: result.totalPaid,
-    outstanding_paise: inv.grand_total_paise - result.totalPaid,
+    outstanding_paise: Math.max(0, netInvoicePaise - result.totalPaid),
     status: result.newStatus
+  });
+});
+
+// ── POST /invoices/:id/cancel ───────────────────────────────────
+// Issues a full or partial Credit Note against an invoice (factory_admin or owner).
+// Safeguards:
+//   - Never deletes the original invoice or payments
+//   - Never automatically restocks finished goods
+//   - Preserves resulting customer credit/refund balance if payments exceed net invoice
+router.post('/invoices/:id/cancel', authenticate, requireRole('factory_admin'), (req, res) => {
+  const invId = Number(req.params.id);
+  if (!Number.isInteger(invId) || invId <= 0) {
+    return res.status(400).json({ error: 'Invalid invoice ID.' });
+  }
+
+  const inv = db.prepare('SELECT * FROM invoices WHERE id = ?').get(invId);
+  if (!inv) return res.status(404).json({ error: 'Invoice not found.' });
+
+  const existingCredited = inv.credited_paise || 0;
+  const remainingCreditable = inv.grand_total_paise - existingCredited;
+  if (inv.status === 'CANCELLED' || remainingCreditable <= 0) {
+    return res.status(400).json({ error: 'Invoice is already fully cancelled.' });
+  }
+
+  const reason = String(req.body?.reason || '').trim();
+  if (!reason) {
+    return res.status(400).json({ error: 'Cancellation reason is required.' });
+  }
+
+  let cnTotalPaise;
+  if (req.body?.amount_paise !== undefined && req.body?.amount_paise !== null && req.body?.amount_paise !== '') {
+    cnTotalPaise = Number(req.body.amount_paise);
+    if (!Number.isInteger(cnTotalPaise) || cnTotalPaise <= 0 || cnTotalPaise > remainingCreditable) {
+      return res.status(400).json({
+        error: `amount_paise must be a positive integer <= remaining invoice amount (${remainingCreditable} paise).`
+      });
+    }
+  } else {
+    cnTotalPaise = remainingCreditable;
+  }
+
+  // Exact integer-paise GST breakdown matching original invoice tax structure
+  let cnSubtotal, cnCgst = 0, cnSgst = 0, cnIgst = 0, cnTax;
+  if (cnTotalPaise === inv.grand_total_paise && existingCredited === 0) {
+    cnSubtotal = inv.subtotal_paise;
+    cnCgst = inv.cgst_paise;
+    cnSgst = inv.sgst_paise;
+    cnIgst = inv.igst_paise;
+    cnTax = inv.tax_amount_paise;
+  } else {
+    cnSubtotal = Math.round((cnTotalPaise * inv.subtotal_paise) / inv.grand_total_paise);
+    cnTax = cnTotalPaise - cnSubtotal;
+    if (inv.tax_type === 'CGST_SGST') {
+      cnCgst = Math.floor(cnTax / 2);
+      cnSgst = cnTax - cnCgst;
+    } else {
+      cnIgst = cnTax;
+    }
+  }
+
+  const isFullCancel = (existingCredited + cnTotalPaise) >= inv.grand_total_paise ? 1 : 0;
+  const issueDate = new Date().toISOString().slice(0, 10);
+  const cancelledAt = new Date().toISOString();
+
+  const txResult = db.runTransaction(() => {
+    const cnNumber = fmt.generateDocNumber('CN', 'credit_notes', db);
+    const cnIns = db.prepare(`
+      INSERT INTO credit_notes
+        (cn_number, invoice_id, customer_id, issue_date, reason,
+         subtotal_paise, tax_type, cgst_paise, sgst_paise, igst_paise,
+         tax_amount_paise, total_paise, is_full_cancel, created_by)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      cnNumber, invId, inv.customer_id, issueDate, reason,
+      cnSubtotal, inv.tax_type, cnCgst, cnSgst, cnIgst,
+      cnTax, cnTotalPaise, isFullCancel, req.user.id
+    );
+
+    const newCreditedPaise = existingCredited + cnTotalPaise;
+    const netInvoicePaise = inv.grand_total_paise - newCreditedPaise;
+    const totalPaidPaise = db.prepare('SELECT COALESCE(SUM(amount_paise),0) as t FROM payments WHERE invoice_id = ?').get(invId).t;
+
+    let newStatus;
+    if (isFullCancel) {
+      newStatus = 'CANCELLED';
+    } else if (totalPaidPaise >= netInvoicePaise) {
+      newStatus = 'PAID';
+    } else if (totalPaidPaise > 0) {
+      newStatus = 'PARTIAL';
+    } else {
+      newStatus = 'UNPAID';
+    }
+
+    db.prepare(`
+      UPDATE invoices
+      SET credited_paise = ?, status = ?, cancellation_reason = ?, cancelled_by = ?, cancelled_at = ?
+      WHERE id = ?
+    `).run(newCreditedPaise, newStatus, reason, req.user.id, cancelledAt, invId);
+
+    const newOutstandingPaise = Math.max(0, netInvoicePaise - totalPaidPaise);
+    const customerCreditPaise = Math.max(0, totalPaidPaise - netInvoicePaise);
+
+    return {
+      cnId: Number(cnIns.lastInsertRowid),
+      cnNumber,
+      newCreditedPaise,
+      netInvoicePaise,
+      totalPaidPaise,
+      newOutstandingPaise,
+      customerCreditPaise,
+      newStatus
+    };
+  });
+
+  logAudit(
+    req.user.id,
+    'ISSUE_CREDIT_NOTE',
+    'invoices',
+    invId,
+    {
+      invoice_number: inv.invoice_number,
+      cn_number: txResult.cnNumber,
+      reason,
+      total_paise: cnTotalPaise,
+      customer_credit_paise: txResult.customerCreditPaise
+    },
+    { status: inv.status, credited_paise: existingCredited },
+    { status: txResult.newStatus, credited_paise: txResult.newCreditedPaise, cn_number: txResult.cnNumber }
+  );
+
+  res.status(201).json({
+    message: `Credit Note ${txResult.cnNumber} issued against ${inv.invoice_number} (₹${fmt.paiseToRupees(cnTotalPaise)}).`,
+    creditNote: {
+      id: txResult.cnId,
+      cn_number: txResult.cnNumber,
+      invoice_id: invId,
+      invoice_number: inv.invoice_number,
+      issue_date: issueDate,
+      reason,
+      subtotal_paise: cnSubtotal,
+      tax_type: inv.tax_type,
+      cgst_paise: cnCgst,
+      sgst_paise: cnSgst,
+      igst_paise: cnIgst,
+      tax_amount_paise: cnTax,
+      total_paise: cnTotalPaise,
+      total_rupees: fmt.paiseToRupees(cnTotalPaise),
+      is_full_cancel: isFullCancel,
+      created_by: req.user.id,
+      created_by_name: req.user.name
+    },
+    invoice: {
+      id: invId,
+      invoice_number: inv.invoice_number,
+      status: txResult.newStatus,
+      grand_total_paise: inv.grand_total_paise,
+      credited_paise: txResult.newCreditedPaise,
+      net_invoice_paise: txResult.netInvoicePaise,
+      total_paid_paise: txResult.totalPaidPaise,
+      outstanding_paise: txResult.newOutstandingPaise,
+      customer_credit_paise: txResult.customerCreditPaise,
+      customer_credit_rupees: fmt.paiseToRupees(txResult.customerCreditPaise)
+    }
   });
 });
 

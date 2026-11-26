@@ -27,14 +27,23 @@ const stockService = require('../services/stockService');
 router.get('/dashboard', authenticate, (req, res) => {
   const revenue = db.prepare(`
     SELECT
-      COALESCE(SUM(grand_total_paise), 0) as total_invoiced,
-      COALESCE(SUM(CASE WHEN status = 'PAID' THEN grand_total_paise ELSE 0 END), 0) as total_collected,
-      COALESCE(SUM(CASE WHEN status IN ('UNPAID','PARTIAL') THEN grand_total_paise ELSE 0 END), 0) as total_outstanding,
+      COALESCE(SUM(grand_total_paise - credited_paise), 0) as total_invoiced,
+      COALESCE(SUM(CASE WHEN status = 'PAID' THEN grand_total_paise - credited_paise ELSE 0 END), 0) as total_collected,
       COUNT(id) as total_invoices
     FROM invoices
   `).get();
 
   const totalPaid = db.prepare('SELECT COALESCE(SUM(amount_paise),0) as t FROM payments').get().t;
+
+  const invBalances = db.prepare(`
+    SELECT inv.grand_total_paise - inv.credited_paise as net_paise,
+           COALESCE((SELECT SUM(p.amount_paise) FROM payments p WHERE p.invoice_id = inv.id), 0) as paid_paise
+    FROM invoices inv
+  `).all();
+  let totalOutstandingPaise = 0;
+  for (const row of invBalances) {
+    totalOutstandingPaise += Math.max(0, row.net_paise - row.paid_paise);
+  }
 
   const inventory = db.prepare(`
     SELECT COUNT(id) as total_skus,
@@ -62,7 +71,8 @@ router.get('/dashboard', authenticate, (req, res) => {
       SUM(CASE WHEN status = 'DRAFT' THEN 1 ELSE 0 END) as draft,
       SUM(CASE WHEN status = 'APPROVED' THEN 1 ELSE 0 END) as approved,
       SUM(CASE WHEN status = 'INVOICED' THEN 1 ELSE 0 END) as invoiced,
-      SUM(CASE WHEN status = 'DISPATCHED' THEN 1 ELSE 0 END) as dispatched
+      SUM(CASE WHEN status = 'DISPATCHED' THEN 1 ELSE 0 END) as dispatched,
+      SUM(CASE WHEN status = 'CANCELLED' THEN 1 ELSE 0 END) as cancelled
     FROM sales_orders
   `).get();
 
@@ -78,8 +88,8 @@ router.get('/dashboard', authenticate, (req, res) => {
       total_invoiced_rupees: fmt.paiseToRupees(revenue.total_invoiced),
       total_collected_paise: totalPaid,
       total_collected_rupees: fmt.paiseToRupees(totalPaid),
-      total_outstanding_paise: revenue.total_invoiced - totalPaid,
-      total_outstanding_rupees: fmt.paiseToRupees(revenue.total_invoiced - totalPaid),
+      total_outstanding_paise: totalOutstandingPaise,
+      total_outstanding_rupees: fmt.paiseToRupees(totalOutstandingPaise),
       inventory_valuation_paise: totalValPaise,
       inventory_valuation_rupees: fmt.paiseToRupees(totalValPaise),
       low_stock_items: inventory.low_stock_count,
@@ -189,13 +199,21 @@ router.get('/sales-register', authenticate, (req, res) => {
 router.get('/gst-summary', authenticate, (req, res) => {
   const invoices = db.prepare(`
     SELECT inv.invoice_number, inv.issue_date, inv.seller_gstin, inv.buyer_gstin,
-           inv.place_of_supply, inv.tax_type,
+           inv.place_of_supply, inv.tax_type, inv.status, inv.credited_paise,
            inv.subtotal_paise, inv.cgst_paise, inv.sgst_paise, inv.igst_paise,
            inv.tax_amount_paise, inv.grand_total_paise,
            c.name as customer_name
     FROM invoices inv
     JOIN customers c ON c.id = inv.customer_id
     ORDER BY inv.issue_date, inv.id
+  `).all();
+
+  const creditNotes = db.prepare(`
+    SELECT cn.*, inv.invoice_number, c.name as customer_name
+    FROM credit_notes cn
+    JOIN invoices inv ON inv.id = cn.invoice_id
+    JOIN customers c ON c.id = cn.customer_id
+    ORDER BY cn.issue_date, cn.id
   `).all();
 
   let totalCgst = 0, totalSgst = 0, totalIgst = 0, totalTaxable = 0;
@@ -205,9 +223,16 @@ router.get('/gst-summary', authenticate, (req, res) => {
     totalIgst += inv.igst_paise;
     totalTaxable += inv.subtotal_paise;
   }
+  for (const cn of creditNotes) {
+    totalCgst -= cn.cgst_paise;
+    totalSgst -= cn.sgst_paise;
+    totalIgst -= cn.igst_paise;
+    totalTaxable -= cn.subtotal_paise;
+  }
 
   res.json({
     invoices,
+    credit_notes: creditNotes,
     totals: {
       taxable_paise: totalTaxable, taxable_rupees: fmt.paiseToRupees(totalTaxable),
       cgst_paise: totalCgst, cgst_rupees: fmt.paiseToRupees(totalCgst),
@@ -219,26 +244,143 @@ router.get('/gst-summary', authenticate, (req, res) => {
   });
 });
 
-// ── Customer Outstanding ────────────────────────────────────────
+// ── Customer Outstanding with Ageing (0–30, 31–60, 61+ days) ────
 router.get('/customer-outstanding', authenticate, (req, res) => {
-  const customers = db.prepare(`
-    SELECT c.id, c.code, c.name, c.payment_terms,
-      COALESCE(SUM(inv.grand_total_paise), 0) as total_invoiced_paise,
-      COALESCE((SELECT SUM(p.amount_paise) FROM payments p JOIN invoices i ON i.id = p.invoice_id WHERE i.customer_id = c.id), 0) as total_paid_paise
-    FROM customers c
-    LEFT JOIN invoices inv ON inv.customer_id = c.id
-    GROUP BY c.id ORDER BY c.name
+  const asOfDate = (req.query.as_of && /^\d{4}-\d{2}-\d{2}$/.test(req.query.as_of))
+    ? req.query.as_of
+    : new Date().toISOString().slice(0, 10);
+  const asOfMs = Date.parse(`${asOfDate}T00:00:00Z`);
+
+  const customers = db.prepare(
+    'SELECT id, code, name, payment_terms FROM customers ORDER BY name'
+  ).all();
+
+  const invoiceRows = db.prepare(`
+    SELECT inv.id, inv.customer_id, inv.issue_date, inv.due_date,
+           inv.grand_total_paise, inv.credited_paise, inv.status,
+           COALESCE((SELECT SUM(p.amount_paise) FROM payments p WHERE p.invoice_id = inv.id), 0) as paid_paise
+    FROM invoices inv
   `).all();
 
-  const enriched = customers.map(c => ({
-    ...c,
-    outstanding_paise: c.total_invoiced_paise - c.total_paid_paise,
-    outstanding_rupees: fmt.paiseToRupees(c.total_invoiced_paise - c.total_paid_paise),
-    total_invoiced_rupees: fmt.paiseToRupees(c.total_invoiced_paise),
-    total_paid_rupees: fmt.paiseToRupees(c.total_paid_paise)
-  }));
+  const invByCustomer = new Map();
+  for (const inv of invoiceRows) {
+    if (!invByCustomer.has(inv.customer_id)) invByCustomer.set(inv.customer_id, []);
+    invByCustomer.get(inv.customer_id).push(inv);
+  }
 
-  res.json({ customers: enriched });
+  const overall = {
+    total_invoiced_paise: 0,
+    total_credited_paise: 0,
+    total_paid_paise: 0,
+    total_outstanding_paise: 0,
+    total_customer_credit_paise: 0,
+    bucket_0_30_paise: 0,
+    bucket_31_60_paise: 0,
+    bucket_61_plus_paise: 0
+  };
+
+  const enriched = customers.map(c => {
+    const custInvs = invByCustomer.get(c.id) || [];
+    const daysMatch = (c.payment_terms || 'Net 30').match(/\d+/);
+    const termDays = daysMatch ? Number(daysMatch[0]) : 30;
+
+    let totalInvoiced = 0;
+    let totalCredited = 0;
+    let totalPaid = 0;
+    let outstanding = 0;
+    let customerCredit = 0;
+    let bucket0_30 = 0;
+    let bucket31_60 = 0;
+    let bucket61Plus = 0;
+    let openInvoiceCount = 0;
+
+    for (const inv of custInvs) {
+      const credited = inv.credited_paise || 0;
+      const netInvoice = inv.grand_total_paise - credited;
+      const balance = netInvoice - inv.paid_paise;
+
+      totalInvoiced += inv.grand_total_paise;
+      totalCredited += credited;
+      totalPaid += inv.paid_paise;
+
+      if (balance < 0) {
+        // Paid exceeds net invoice (e.g. credit note issued after payment): preserve explicit refund/credit
+        customerCredit += Math.abs(balance);
+        continue;
+      }
+
+      if (balance === 0 || inv.status === 'CANCELLED') {
+        // Fully paid or cancelled invoices are excluded from ageing buckets
+        continue;
+      }
+
+      openInvoiceCount++;
+      outstanding += balance;
+
+      // Determine due date (stored due_date, or issue_date + payment_terms fallback)
+      let dueStr = inv.due_date ? String(inv.due_date).slice(0, 10) : '';
+      let dueMs = dueStr ? Date.parse(`${dueStr}T00:00:00Z`) : NaN;
+      if (Number.isNaN(dueMs) && inv.issue_date) {
+        const issueMs = Date.parse(`${String(inv.issue_date).slice(0, 10)}T00:00:00Z`);
+        dueMs = issueMs + termDays * 86400000;
+      }
+
+      const daysPastDue = Number.isNaN(dueMs) ? 0 : Math.floor((asOfMs - dueMs) / 86400000);
+      if (daysPastDue <= 30) {
+        bucket0_30 += balance;
+      } else if (daysPastDue <= 60) {
+        bucket31_60 += balance;
+      } else {
+        bucket61Plus += balance;
+      }
+    }
+
+    overall.total_invoiced_paise += totalInvoiced;
+    overall.total_credited_paise += totalCredited;
+    overall.total_paid_paise += totalPaid;
+    overall.total_outstanding_paise += outstanding;
+    overall.total_customer_credit_paise += customerCredit;
+    overall.bucket_0_30_paise += bucket0_30;
+    overall.bucket_31_60_paise += bucket31_60;
+    overall.bucket_61_plus_paise += bucket61Plus;
+
+    return {
+      ...c,
+      open_invoice_count: openInvoiceCount,
+      total_invoiced_paise: totalInvoiced,
+      total_invoiced_rupees: fmt.paiseToRupees(totalInvoiced),
+      total_credited_paise: totalCredited,
+      total_credited_rupees: fmt.paiseToRupees(totalCredited),
+      total_paid_paise: totalPaid,
+      total_paid_rupees: fmt.paiseToRupees(totalPaid),
+      outstanding_paise: outstanding,
+      outstanding_rupees: fmt.paiseToRupees(outstanding),
+      customer_credit_paise: customerCredit,
+      customer_credit_rupees: fmt.paiseToRupees(customerCredit),
+      bucket_0_30_paise: bucket0_30,
+      bucket_0_30_rupees: fmt.paiseToRupees(bucket0_30),
+      bucket_31_60_paise: bucket31_60,
+      bucket_31_60_rupees: fmt.paiseToRupees(bucket31_60),
+      bucket_61_plus_paise: bucket61Plus,
+      bucket_61_plus_rupees: fmt.paiseToRupees(bucket61Plus)
+    };
+  });
+
+  res.json({
+    as_of_date: asOfDate,
+    customers: enriched,
+    overall: {
+      ...overall,
+      total_invoiced_rupees: fmt.paiseToRupees(overall.total_invoiced_paise),
+      total_credited_rupees: fmt.paiseToRupees(overall.total_credited_paise),
+      total_paid_rupees: fmt.paiseToRupees(overall.total_paid_paise),
+      total_outstanding_rupees: fmt.paiseToRupees(overall.total_outstanding_paise),
+      total_customer_credit_rupees: fmt.paiseToRupees(overall.total_customer_credit_paise),
+      bucket_0_30_rupees: fmt.paiseToRupees(overall.bucket_0_30_paise),
+      bucket_31_60_rupees: fmt.paiseToRupees(overall.bucket_31_60_paise),
+      bucket_61_plus_rupees: fmt.paiseToRupees(overall.bucket_61_plus_paise)
+    }
+  });
 });
 
 // ── Purchase Register ───────────────────────────────────────────
@@ -265,14 +407,33 @@ router.get('/purchase-register', authenticate, (req, res) => {
 
 // ── Profitability ───────────────────────────────────────────────
 router.get('/profitability', authenticate, (req, res) => {
-  // FG items with sales data
+  // FG items with eligible invoiced/dispatched sales data, net of any credit notes
   const products = db.prepare(`
     SELECT fi.id, fi.sku, fi.name, fi.unit_cost_cp, fi.selling_price_paise,
-      COALESCE(SUM(soi.quantity), 0) as units_sold,
-      COALESCE(SUM(soi.total_price_paise), 0) as revenue_paise
+      COALESCE(SUM(eligible.net_units), 0) as units_sold,
+      COALESCE(SUM(eligible.net_revenue_paise), 0) as revenue_paise
     FROM items fi
-    LEFT JOIN sales_order_items soi ON soi.item_id = fi.id
-    LEFT JOIN sales_orders so ON so.id = soi.so_id AND so.status IN ('INVOICED','DISPATCHED')
+    LEFT JOIN (
+      SELECT soi.item_id,
+        CASE
+          WHEN inv.id IS NOT NULL AND inv.status = 'CANCELLED' THEN 0
+          ELSE soi.quantity
+        END as net_units,
+        CASE
+          WHEN inv.id IS NOT NULL AND inv.status = 'CANCELLED' THEN 0
+          WHEN inv.id IS NOT NULL AND inv.credited_paise > 0 AND inv.subtotal_paise > 0 THEN
+            MAX(0, soi.total_price_paise - ROUND(
+              CAST(soi.total_price_paise AS REAL) *
+              COALESCE((SELECT SUM(cn.subtotal_paise) FROM credit_notes cn WHERE cn.invoice_id = inv.id), 0) /
+              inv.subtotal_paise
+            ))
+          ELSE soi.total_price_paise
+        END as net_revenue_paise
+      FROM sales_order_items soi
+      JOIN sales_orders so ON so.id = soi.so_id
+      LEFT JOIN invoices inv ON inv.so_id = so.id
+      WHERE so.status IN ('INVOICED','DISPATCHED')
+    ) eligible ON eligible.item_id = fi.id
     WHERE fi.category = 'FINISHED'
     GROUP BY fi.id
   `).all();

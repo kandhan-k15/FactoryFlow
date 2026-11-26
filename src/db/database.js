@@ -281,7 +281,52 @@ function initSchema() {
       details      TEXT,
       created_at   TEXT    NOT NULL DEFAULT (datetime('now'))
     );
+
+    -- 17. Credit Notes (financial cancellations linked to invoices; never deletes invoices or payments)
+    CREATE TABLE IF NOT EXISTS credit_notes (
+      id                INTEGER PRIMARY KEY AUTOINCREMENT,
+      cn_number         TEXT    NOT NULL UNIQUE,
+      invoice_id        INTEGER NOT NULL REFERENCES invoices(id) ON DELETE RESTRICT,
+      customer_id       INTEGER NOT NULL REFERENCES customers(id) ON DELETE RESTRICT,
+      issue_date        TEXT    NOT NULL,
+      reason            TEXT    NOT NULL,
+      subtotal_paise    INTEGER NOT NULL,
+      tax_type          TEXT    CHECK (tax_type IN ('CGST_SGST','IGST')),
+      cgst_paise        INTEGER NOT NULL DEFAULT 0,
+      sgst_paise        INTEGER NOT NULL DEFAULT 0,
+      igst_paise        INTEGER NOT NULL DEFAULT 0,
+      tax_amount_paise  INTEGER NOT NULL,
+      total_paise       INTEGER NOT NULL,
+      is_full_cancel    INTEGER NOT NULL DEFAULT 1,
+      created_by        INTEGER REFERENCES users(id),
+      created_at        TEXT    NOT NULL DEFAULT (datetime('now'))
+    );
   `);
+
+  ensureMigrations();
+}
+
+/**
+ * Idempotent column migrations for existing databases.
+ */
+function ensureMigrations() {
+  const addColIfMissing = (table, column, definition) => {
+    const cols = db.prepare(`PRAGMA table_info(${table})`).all();
+    if (!cols.some(c => c.name === column)) {
+      db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+    }
+  };
+
+  // Sales order rejection metadata
+  addColIfMissing('sales_orders', 'rejection_reason', 'TEXT');
+  addColIfMissing('sales_orders', 'rejected_by', 'INTEGER REFERENCES users(id)');
+  addColIfMissing('sales_orders', 'rejected_at', 'TEXT');
+
+  // Invoice credit-note & cancellation metadata
+  addColIfMissing('invoices', 'credited_paise', 'INTEGER NOT NULL DEFAULT 0');
+  addColIfMissing('invoices', 'cancellation_reason', 'TEXT');
+  addColIfMissing('invoices', 'cancelled_by', 'INTEGER REFERENCES users(id)');
+  addColIfMissing('invoices', 'cancelled_at', 'TEXT');
 }
 
 // Apply schema on first load
