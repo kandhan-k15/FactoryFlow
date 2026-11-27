@@ -9,6 +9,7 @@ const express = require('express');
 const path = require('node:path');
 require('dotenv').config();
 
+const { ensureDatabaseSeeded } = require('./db/seed');
 const authRoutes = require('./routes/auth');
 const masterDataRoutes = require('./routes/masterData');
 const inventoryRoutes = require('./routes/inventory');
@@ -61,6 +62,13 @@ app.use((err, req, res, next) => {
 
 // Start Server
 if (require.main === module) {
+  try {
+    ensureDatabaseSeeded();
+  } catch (err) {
+    console.error('[FactoryFlow Fatal] Database initialization failed. Server startup aborted:', err);
+    process.exit(1);
+  }
+
   app.listen(PORT, () => {
     console.log(`=======================================================`);
     console.log(` FactoryFlow Manufacturing ERP is LIVE`);

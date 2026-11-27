@@ -199,5 +199,27 @@ function seedDatabase() {
   console.log('Start:  npm start');
 }
 
+/**
+ * Safe one-time seed helper for server startup / Railway deployment.
+ * Only seeds when the database is brand new (no users, items, or customers).
+ * Never runs destructive seedDatabase() on an already-initialized database.
+ */
+function ensureDatabaseSeeded() {
+  const userCount = db.prepare('SELECT COUNT(*) as c FROM users').get().c;
+  const itemCount = db.prepare('SELECT COUNT(*) as c FROM items').get().c;
+  const custCount = db.prepare('SELECT COUNT(*) as c FROM customers').get().c;
+
+  if (userCount === 0 && itemCount === 0 && custCount === 0) {
+    console.log('[DB Init] Brand-new empty database detected. Running one-time benchmark seed...');
+    seedDatabase();
+    return { seeded: true };
+  }
+
+  console.log(
+    `[DB Init] Existing database detected (${userCount} users, ${itemCount} items, ${custCount} customers) — skipping seed.`
+  );
+  return { seeded: false };
+}
+
 if (require.main === module) seedDatabase();
-module.exports = { seedDatabase };
+module.exports = { seedDatabase, ensureDatabaseSeeded };

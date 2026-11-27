@@ -14,11 +14,20 @@
  */
 
 const { DatabaseSync } = require('node:sqlite');
+const fs = require('node:fs');
 const path = require('node:path');
 require('dotenv').config();
 
 const dbPath = process.env.DB_PATH || path.join(__dirname, '..', '..', 'factoryflow.db');
-const db = new DatabaseSync(dbPath);
+
+let db;
+try {
+  fs.mkdirSync(path.dirname(path.resolve(dbPath)), { recursive: true });
+  db = new DatabaseSync(dbPath);
+} catch (err) {
+  console.error(`[FactoryFlow DB Fatal] Failed to open SQLite database at "${dbPath}":`, err);
+  throw err;
+}
 
 // --- SQLite Pragmas (must be outside transactions) ---
 db.exec('PRAGMA journal_mode = WAL;');     // Write-Ahead Logging for concurrency
