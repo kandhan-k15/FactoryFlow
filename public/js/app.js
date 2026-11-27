@@ -85,6 +85,7 @@ function navigateTo(view) {
 
   const heading = document.getElementById('page-heading');
   const subheading = document.getElementById('page-subheading');
+  const pageNote = document.getElementById('page-note');
 
   const titles = {
     dashboard: ['Executive Dashboard', 'Overview of Manufacturing, Inventory Valuation & Order Health'],
@@ -97,12 +98,25 @@ function navigateTo(view) {
     sales: ['Sales Orders & Dispatch', 'Customer Purchase Orders, Available-To-Promise (ATP) & Fulfillment'],
     invoices: ['Invoices (Order-to-Cash)', 'GST Tax Invoices, Payment Tracking & Receivables Reconciliation'],
     reports: ['Performance, Cost & Margin Analytics', 'Work Center Utilization, Yield Rates & Product Profitability'],
-    audit: ['System Compliance Audit Trail', 'Cryptographic & Time-Stamped Security Ledger of Operational Actions']
+    audit: [
+      'System Audit Trail',
+      'Operational Activity & Accountability',
+      'Locally stored, time-stamped audit records for operational traceability. Cryptographic tamper protection is not currently enabled.'
+    ]
   };
 
   if (titles[view]) {
     heading.innerText = titles[view][0];
     subheading.innerText = titles[view][1];
+    if (pageNote) {
+      if (titles[view][2]) {
+        pageNote.innerText = titles[view][2];
+        pageNote.classList.remove('hidden');
+      } else {
+        pageNote.innerText = '';
+        pageNote.classList.add('hidden');
+      }
+    }
   }
 
   // Active nav highlighting
@@ -196,39 +210,6 @@ async function renderDashboard() {
           </div>
         </div>
       `}
-
-      <!-- Benchmark Overview Card -->
-      <div class="card">
-        <div class="card-header">
-          <div class="card-title">NIT Tiruchirappalli Benchmark Manufacturing Flow (Murukku 200g)</div>
-          <span class="status-pill status-active">Verified Baseline</span>
-        </div>
-        <div style="padding: 20px; font-size: 13.5px; line-height: 1.6; color: var(--text-main);">
-          <p>
-            FactoryFlow integrates the complete <strong>Food Processing Manufacturing Cycle</strong>:
-          </p>
-          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; margin-top: 14px;">
-            <div style="background: var(--bg-main); padding: 14px; border-radius: 8px; border: 1px solid var(--border);">
-              <strong>1. Master Data &amp; BOM</strong>
-              <p style="font-size: 12px; color: var(--text-muted); margin-top: 4px;">
-                Raw &amp; packaging materials, active BOM recipes, and weighted-average costing (WAC).
-              </p>
-            </div>
-            <div style="background: var(--bg-main); padding: 14px; border-radius: 8px; border: 1px solid var(--border);">
-              <strong>2. Shop-Floor Production</strong>
-              <p style="font-size: 12px; color: var(--text-muted); margin-top: 4px;">
-                Work Orders issue actual materials, track oil/packaging variances, and compute yield &amp; batch cost.
-              </p>
-            </div>
-            <div style="background: var(--bg-main); padding: 14px; border-radius: 8px; border: 1px solid var(--border);">
-              <strong>3. Sales-to-Invoice (Order-to-Cash)</strong>
-              <p style="font-size: 12px; color: var(--text-muted); margin-top: 4px;">
-                Salesman order entry, ATP shortage check, goods dispatch, 5% GST Invoicing (CGST/SGST &amp; IGST) &amp; partial payments.
-              </p>
-            </div>
-          </div>
-        </div>
-      </div>
 
       <!-- Recent System Activity -->
       <div class="card">
@@ -3185,7 +3166,7 @@ async function renderAudit() {
     container.innerHTML = `
       <div class="card">
         <div class="card-header">
-          <div class="card-title">System Compliance &amp; Security Audit Trail (${logs.length} Actions)</div>
+          <div class="card-title">System Audit Trail (${logs.length} Actions)</div>
         </div>
         <div class="table-responsive">
           <table class="data-table">
