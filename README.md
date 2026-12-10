@@ -178,17 +178,7 @@ Password for all seeded accounts: **`password123`**
 
 ---
 
-## 13. Screenshots
-
-*Screenshots are not yet included; placeholders reserved pending live browser walkthrough:*
-- `[Placeholder: Login & 1-Click Role Switcher]`
-- `[Placeholder: Executive Dashboard & Inventory Valuation]`
-- `[Placeholder: Production Work Order Yield & Costing]`
-- `[Placeholder: 5% GST Tax Invoice & Sales Shortage Alert]`
-
----
-
-## 14. Security & Test-Data Precautions
+## 13. Security & Test-Data Precautions
 
 - Sample GSTINs (`33AABCR5678B1Z3`, `29AABCD1234E1Z6`, `33AAACF1000P1Z1`) and HSN codes in `src/db/seed.js` are fictional exercise placeholders.
 - Replace `JWT_SECRET` in `.env` before any non-local deployment.
